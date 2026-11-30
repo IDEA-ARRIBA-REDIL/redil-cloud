@@ -40,16 +40,15 @@
                     <i class="ti ti-bell-cog me-2 text-primary"></i>Tipos de Notificaciones
                 </h5>
             </div>
-            <div class="d-flex flex-wrap align-items-center gap-2">
-                <div class="input-group input-group-sm" style="width: auto;">
+            <div class="d-flex flex-wrap align-items-center gap-2 w-100 w-sm-auto justify-content-sm-end">
+                <div class="input-group input-group-sm flex-grow-1 flex-sm-grow-0" style="min-width: 180px;">
                     <span class="input-group-text bg-transparent border-end-0">
                         <i class="ti ti-search text-muted"></i>
                     </span>
                     <input wire:model.live.debounce.300ms="search"
                            type="text"
                            class="form-control border-start-0 ps-0"
-                           placeholder="Buscar..."
-                           style="min-width: 180px;">
+                           placeholder="Buscar...">
                 </div>
                 <button wire:click="probarPush()"
                         wire:loading.attr="disabled"
@@ -65,115 +64,109 @@
             </div>
         </div>
 
-        {{-- Tabla --}}
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="bg-light">
-                        <tr>
-                            <th class="ps-4 text-uppercase small fw-semibold text-muted" style="font-size:0.7rem;">Módulo</th>
-                            <th class="text-uppercase small fw-semibold text-muted" style="font-size:0.7rem;">Título / Slug</th>
-                            <th class="d-none d-md-table-cell text-uppercase small fw-semibold text-muted" style="font-size:0.7rem;">Alcance</th>
-                            <th class="text-center text-uppercase small fw-semibold text-muted" style="font-size:0.7rem;">Activo</th>
-                            <th class="text-center text-uppercase small fw-semibold text-muted" style="font-size:0.7rem;">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (!$readyToLoad)
-                            <tr>
-                                <td colspan="5" class="text-center py-5">
-                                    <div class="spinner-border text-primary" role="status">
-                                        <span class="visually-hidden">Cargando...</span>
+        {{-- Listado en Cards responsivas --}}
+        <div class="card-body p-3 p-sm-4">
+            @if (!$readyToLoad)
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Cargando...</span>
+                    </div>
+                </div>
+            @elseif($tipos->isEmpty())
+                <div class="text-center py-5 text-muted">
+                    <i class="ti ti-bell-off ti-xl d-block mb-2"></i>
+                    No se encontraron tipos de notificaciones.
+                </div>
+            @else
+                @php
+                    $alcanceConfig = [
+                        'global'             => ['label' => 'Global',       'color' => 'bg-label-success'],
+                        'individual'         => ['label' => 'Individual',   'color' => 'bg-label-info'],
+                        'escala_ministerial' => ['label' => 'Escala Min.',  'color' => 'bg-label-warning'],
+                        'ministerio_directo' => ['label' => 'Min. Directo', 'color' => 'bg-label-secondary'],
+                    ];
+                    $gruposPorModulo = $tipos->getCollection()->groupBy('modulo');
+                @endphp
+
+                <div class="d-flex flex-column gap-4">
+                    @foreach ($gruposPorModulo as $modulo => $itemsModulo)
+                        <div>
+                            <div class="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom">
+                                <span class="fw-bold text-primary small text-uppercase" style="letter-spacing:0.06em;">
+                                    <i class="ti ti-folder me-1"></i>{{ $modulo }}
+                                </span>
+                                <span class="badge bg-label-secondary rounded-pill">{{ $itemsModulo->count() }}</span>
+                            </div>
+
+                            <div class="row g-3 mt-0">
+                                @foreach ($itemsModulo as $tipo)
+                                    @php
+                                        $alcances = is_array($tipo->alcance) ? $tipo->alcance : [$tipo->alcance];
+                                    @endphp
+                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <div class="card h-100 border shadow-none rounded-3 {{ $tipo->activo ? '' : 'bg-light bg-opacity-50' }}">
+                                            <div class="card-body p-3 d-flex flex-column justify-content-between gap-3">
+                                                <div>
+                                                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                        <div class="d-flex flex-wrap gap-1">
+                                                            <span class="badge bg-label-primary">{{ $tipo->modulo }}</span>
+                                                            @foreach($alcances as $a)
+                                                                @php $cfg = $alcanceConfig[$a] ?? ['label' => $a, 'color' => 'bg-label-secondary']; @endphp
+                                                                <span class="badge {{ $cfg['color'] }}">{{ $cfg['label'] }}</span>
+                                                            @endforeach
+                                                        </div>
+                                                        <div class="form-check form-switch m-0 flex-shrink-0" title="{{ $tipo->activo ? 'Activo' : 'Inactivo' }}">
+                                                            <input class="form-check-input"
+                                                                   type="checkbox"
+                                                                   wire:click="toggleActivo({{ $tipo->id }})"
+                                                                   @checked($tipo->activo)
+                                                                   style="cursor:pointer;width:2.35rem;height:1.2rem;">
+                                                        </div>
+                                                    </div>
+
+                                                    <h6 class="fw-semibold text-dark mb-1">{{ $tipo->titulo }}</h6>
+                                                    @if($tipo->descripcion)
+                                                        <p class="text-muted small mb-2">{{ $tipo->descripcion }}</p>
+                                                    @endif
+                                                    <code class="text-muted d-block text-break" style="font-size:0.72rem;">{{ $tipo->slug }}</code>
+                                                </div>
+
+                                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
+                                                    <button wire:click="probarPush({{ $tipo->id }})"
+                                                            wire:loading.attr="disabled"
+                                                            type="button"
+                                                            class="btn btn-sm btn-label-success rounded-pill px-3"
+                                                            title="Enviar ejemplo push al móvil">
+                                                        <i class="ti ti-send me-1"></i>Probar
+                                                    </button>
+
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <button wire:click="abrirModalEditar({{ $tipo->id }})"
+                                                                type="button"
+                                                                class="btn btn-sm btn-icon btn-label-primary rounded-circle"
+                                                                title="Editar">
+                                                            <i class="ti ti-pencil"></i>
+                                                        </button>
+                                                        @unless(isset(\App\Models\TipoNotificacion::ALCANCES_CUMPLEANOS[$tipo->slug]))
+                                                            <button wire:click="eliminar({{ $tipo->id }})"
+                                                                    wire:confirm="¿Eliminar este tipo de notificación? Esta acción no se puede deshacer."
+                                                                    type="button"
+                                                                    class="btn btn-sm btn-icon btn-label-danger rounded-circle"
+                                                                    title="Eliminar">
+                                                                <i class="ti ti-trash"></i>
+                                                            </button>
+                                                        @endunless
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
-                                </td>
-                            </tr>
-                        @elseif($tipos->isEmpty())
-                            <tr>
-                                <td colspan="5" class="text-center py-5 text-muted">
-                                    <i class="ti ti-bell-off ti-xl d-block mb-2"></i>
-                                    No se encontraron tipos de notificaciones.
-                                </td>
-                            </tr>
-                        @else
-                            @php $lastModulo = null; @endphp
-                            @foreach ($tipos as $tipo)
-                                @if ($lastModulo !== $tipo->modulo)
-                                    <tr class="table-light">
-                                        <td colspan="5" class="fw-bold ps-4 text-primary small text-uppercase" style="font-size:0.7rem;letter-spacing:0.08em;">
-                                            <i class="ti ti-folder me-1"></i>{{ $tipo->modulo }}
-                                        </td>
-                                    </tr>
-                                    @php $lastModulo = $tipo->modulo; @endphp
-                                @endif
-                                <tr>
-                                    <td class="ps-4">
-                                        <span class="badge bg-label-primary">{{ $tipo->modulo }}</span>
-                                    </td>
-                                    <td>
-                                        <div class="d-flex flex-column">
-                                            <span class="fw-semibold text-dark" style="font-size:0.9rem;">{{ $tipo->titulo }}</span>
-                                            @if($tipo->descripcion)
-                                                <span class="text-muted small">{{ $tipo->descripcion }}</span>
-                                            @endif
-                                            <code class="text-muted" style="font-size:0.7rem;">{{ $tipo->slug }}</code>
-                                        </div>
-                                    </td>
-                                    <td class="d-none d-md-table-cell">
-                                        @php
-                                            $alcanceConfig = [
-                                                'global'             => ['label' => 'Global',             'color' => 'bg-label-success'],
-                                                'individual'         => ['label' => 'Individual',         'color' => 'bg-label-info'],
-                                                'escala_ministerial' => ['label' => 'Escala Min.',        'color' => 'bg-label-warning'],
-                                                'ministerio_directo' => ['label' => 'Min. Directo',       'color' => 'bg-label-secondary'],
-                                            ];
-                                            $alcances = is_array($tipo->alcance) ? $tipo->alcance : [$tipo->alcance];
-                                        @endphp
-                                        <div class="d-flex flex-wrap gap-1">
-                                            @foreach($alcances as $a)
-                                                @php $cfg = $alcanceConfig[$a] ?? ['label' => $a, 'color' => 'bg-label-secondary']; @endphp
-                                                <span class="badge {{ $cfg['color'] }}">{{ $cfg['label'] }}</span>
-                                            @endforeach
-                                        </div>
-                                    </td>
-                                    <td class="text-center">
-                                        <div class="form-check form-switch d-flex justify-content-center">
-                                            <input class="form-check-input"
-                                                   type="checkbox"
-                                                   wire:click="toggleActivo({{ $tipo->id }})"
-                                                   @checked($tipo->activo)
-                                                   style="cursor:pointer;width:2.5rem;height:1.25rem;">
-                                        </div>
-                                    </td>
-                                    <td class="text-center">
-                                        <div class="d-flex justify-content-center gap-1">
-                                            <button wire:click="probarPush({{ $tipo->id }})"
-                                                    wire:loading.attr="disabled"
-                                                    type="button"
-                                                    class="btn btn-sm btn-icon btn-label-success rounded-circle"
-                                                    title="Enviar ejemplo push al móvil">
-                                                <i class="ti ti-send"></i>
-                                            </button>
-                                            <button wire:click="abrirModalEditar({{ $tipo->id }})"
-                                                    class="btn btn-sm btn-icon btn-label-primary rounded-circle"
-                                                    title="Editar">
-                                                <i class="ti ti-pencil"></i>
-                                            </button>
-                                            @unless(isset(\App\Models\TipoNotificacion::ALCANCES_CUMPLEANOS[$tipo->slug]))
-                                            <button wire:click="eliminar({{ $tipo->id }})"
-                                                    wire:confirm="¿Eliminar este tipo de notificación? Esta acción no se puede deshacer."
-                                                    class="btn btn-sm btn-icon btn-label-danger rounded-circle"
-                                                    title="Eliminar">
-                                                <i class="ti ti-trash"></i>
-                                            </button>
-                                            @endunless
-                                        </div>
-                                    </td>
-                                </tr>
-                            @endforeach
-                        @endif
-                    </tbody>
-                </table>
-            </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
         </div>
 
         {{-- Paginación --}}
