@@ -90,6 +90,7 @@ class RespuestasSheet implements FromCollection, WithHeadings, WithMapping, With
         foreach ($this->fechasActividad as $fecha) {
             $encabezados[] = 'Asistencia ' . Carbon::parse($fecha)->isoFormat('DD-MMM');
         }
+        $encabezados[] = 'Invitados autorizados';
         return $encabezados;
     }
 
@@ -126,7 +127,24 @@ class RespuestasSheet implements FromCollection, WithHeadings, WithMapping, With
         foreach ($this->fechasActividad as $fecha) {
             $fila[] = isset($asistenciasDelParticipante[$fecha]) ? 'Sí' : 'No';
         }
+        $fila[] = $this->invitadosAutorizados($inscripcion);
         return $fila;
+    }
+
+    /**
+     * El texto numérico conserva el cero al escribir la celda en Excel.
+     */
+    private function invitadosAutorizados(Inscripcion $inscripcion): ?string
+    {
+        if ($inscripcion->inscripcion_asociada !== null) {
+            return null;
+        }
+
+        $cupos = $this->actividad->tiene_invitados && (int) $inscripcion->estado === 3
+            ? max(0, (int) $inscripcion->limite_invitados)
+            : 0;
+
+        return (string) $cupos;
     }
 
     private function formatarValorRespuesta($respuesta): string

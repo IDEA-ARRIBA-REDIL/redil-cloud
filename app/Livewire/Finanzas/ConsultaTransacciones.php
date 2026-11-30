@@ -4,6 +4,7 @@ namespace App\Livewire\Finanzas;
 
 use App\Exports\ConsultaTransaccionesFinanzasExport;
 use App\Models\Actividad;
+use App\Models\Destinatario;
 use App\Models\Ofrenda;
 use App\Models\Pago;
 use App\Models\PuntoDePago;
@@ -33,6 +34,8 @@ class ConsultaTransacciones extends Component
 
     public string $tipoIngreso = 'todos';
 
+    public string $estadoPagoFiltro = 'todos';
+
     /** @var array<int, string> */
     public array $metodoPagoIds = [];
 
@@ -44,6 +47,9 @@ class ConsultaTransacciones extends Component
 
     /** @var array<int, string> */
     public array $puntoPagoIds = [];
+
+    /** @var array<int, string> */
+    public array $destinatarioIds = [];
 
     public bool $mostrarResultados = false;
 
@@ -74,6 +80,8 @@ class ConsultaTransacciones extends Component
         $this->formasPago = [];
         $this->actividadIds = [];
         $this->puntoPagoIds = [];
+        $this->destinatarioIds = [];
+        $this->estadoPagoFiltro = 'todos';
         $this->versionFiltros++;
         $this->faltantesSap = [];
         $this->mensajeExportacion = '';
@@ -88,6 +96,7 @@ class ConsultaTransacciones extends Component
             'fechaInicio' => ['required', 'date'],
             'fechaFin' => ['required', 'date', 'after_or_equal:fechaInicio'],
             'tipoIngreso' => ['required', Rule::in(['todos', 'ofrenda', 'actividad'])],
+            'estadoPagoFiltro' => ['required', Rule::in(['todos', 'aprobados', 'no_aprobados'])],
             'metodoPagoIds' => ['array', 'max:1000'],
             'metodoPagoIds.*' => ['integer', 'distinct', 'exists:tipos_pago,id'],
             'formasPago' => ['array', 'max:1000'],
@@ -96,6 +105,8 @@ class ConsultaTransacciones extends Component
             'actividadIds.*' => ['integer', 'distinct', 'exists:actividades,id'],
             'puntoPagoIds' => ['array', 'max:1000'],
             'puntoPagoIds.*' => ['integer', 'distinct', 'exists:puntos_de_pago,id'],
+            'destinatarioIds' => ['array', 'max:1000'],
+            'destinatarioIds.*' => ['integer', 'distinct', 'exists:destinatarios,id'],
         ]);
 
         if ($this->tipoIngreso === 'ofrenda') {
@@ -103,6 +114,8 @@ class ConsultaTransacciones extends Component
             $this->puntoPagoIds = [];
         }
 
+        $this->faltantesSap = [];
+        $this->mensajeExportacion = '';
         $this->resetPage();
     }
 
@@ -128,6 +141,7 @@ class ConsultaTransacciones extends Component
             'metodosPago' => TipoPago::query()->orderBy('nombre')->get(['id', 'nombre']),
             'actividades' => Actividad::query()->orderBy('nombre')->get(['id', 'nombre']),
             'puntosPago' => PuntoDePago::withTrashed()->orderBy('nombre')->get(['id', 'nombre']),
+            'destinatarios' => Destinatario::query()->orderBy('nombre')->get(['id', 'nombre']),
         ]);
     }
 
@@ -149,7 +163,7 @@ class ConsultaTransacciones extends Component
         $movimientos = $this->consultaMovimientosSap()->limit(10001)->get();
         if ($movimientos->isEmpty() || $movimientos->count() > 10000) {
             $this->mensajeExportacion = $movimientos->isEmpty()
-                ? 'No hay movimientos para generar el borrador.'
+                ? 'No hay pagos aprobados para generar los archivos planos con estos filtros.'
                 : 'El borrador admite hasta 10.000 movimientos por descarga. Reduce el rango de fechas.';
 
             return null;
@@ -184,6 +198,7 @@ class ConsultaTransacciones extends Component
             : 'sap_ofrendas.destinatario';
 
         return DB::query()->fromSub($this->consultaMovimientos(), 'm')
+            ->where('m.pago_aprobado', 1)
             ->leftJoin('ofrendas as sap_ofrendas', function (JoinClause $join): void {
                 $join->on('sap_ofrendas.id', '=', 'm.id')->where('m.origen', '=', 'ofrenda');
             })
@@ -205,22 +220,44 @@ class ConsultaTransacciones extends Component
 
     private function consultaMovimientos(): Builder
     {
+        $columnaDestinatarioOfrenda = Schema::hasColumn('ofrendas', 'destinatario_id')
+            ? 'ofrendas.destinatario_id'
+            : 'ofrendas.destinatario';
+
         $ofrendas = Ofrenda::query()
+            ->leftJoin('destinatarios as destinatarios_ofrenda', 'destinatarios_ofrenda.id', '=', $columnaDestinatarioOfrenda)
             ->leftJoin('tipo_ofrenda as tipos_ofrenda', 'tipos_ofrenda.id', '=', 'ofrendas.tipo_ofrenda_id')
             ->leftJoin('users as donantes', 'donantes.id', '=', 'ofrendas.user_id')
             ->leftJoin('tipos_pago as medios_ofrenda', 'medios_ofrenda.id', '=', 'ofrendas.tipo_pago_id')
             ->leftJoin('estados_pago as estados_ofrenda', 'estados_ofrenda.id', '=', 'ofrendas.estado_pago_id')
             ->selectRaw("'ofrenda' as origen, ofrendas.id, ofrendas.fecha, ofrendas.valor, ofrendas.referencia_donacion as referencia, COALESCE(NULLIF(ofrendas.nombre_donante, ''), donantes.primer_nombre, 'Sin nombre') as persona, COALESCE(ofrendas.identificacion_donante, donantes.identificacion) as identificacion, tipos_ofrenda.nombre as concepto, medios_ofrenda.nombre as metodo_pago, ofrendas.tipo_pago_id, ofrendas.int_id_forma_pago, estados_ofrenda.nombre as estado, NULL as actividad_id, NULL as punto_pago_id, NULL as punto_pago")
+            ->selectRaw('CASE WHEN estados_ofrenda.estado_final_inscripcion = TRUE
+                AND COALESCE(estados_ofrenda.estado_anulado_inscripcion, FALSE) = FALSE
+                AND COALESCE(estados_ofrenda.estado_pendiente, FALSE) = FALSE
+                THEN 1 ELSE 0 END as pago_aprobado')
+            ->addSelect($columnaDestinatarioOfrenda.' as destinatario_id', 'destinatarios_ofrenda.nombre as destinatario')
             ->whereBetween('ofrendas.fecha', [$this->fechaInicio, $this->fechaFin]);
 
         $pagos = Pago::withTrashed()
             ->join('compras', 'compras.id', '=', 'pagos.compra_id')
+            ->leftJoin('destinatarios as destinatarios_compra', 'destinatarios_compra.id', '=', 'compras.destinatario_id')
             ->leftJoin('actividades', DB::raw('CAST(actividades.id AS VARCHAR)'), '=', 'compras.actividad_id')
             ->leftJoin('tipos_pago as medios_pago', 'medios_pago.id', '=', 'pagos.tipo_pago_id')
             ->leftJoin('estados_pago as estados_pago', 'estados_pago.id', '=', 'pagos.estado_pago_id')
             ->leftJoin('cajas', 'cajas.id', '=', 'pagos.registro_caja_id')
             ->leftJoin('puntos_de_pago', 'puntos_de_pago.id', '=', 'cajas.punto_de_pago_id')
-            ->selectRaw("'actividad' as origen, pagos.id, pagos.fecha, pagos.valor, pagos.referencia_pago as referencia, compras.nombre_completo_comprador as persona, compras.identificacion_comprador as identificacion, actividades.nombre as concepto, medios_pago.nombre as metodo_pago, pagos.tipo_pago_id, pagos.int_id_forma_pago, CASE WHEN pagos.deleted_at IS NOT NULL OR compras.deleted_at IS NOT NULL THEN 'Eliminado' ELSE estados_pago.nombre END as estado, actividades.id as actividad_id, puntos_de_pago.id as punto_pago_id, puntos_de_pago.nombre as punto_pago")
+            ->selectRaw("'actividad' as origen, pagos.id, pagos.fecha, pagos.valor, pagos.referencia_pago as referencia, compras.nombre_completo_comprador as persona, compras.identificacion_comprador as identificacion, actividades.nombre as concepto, medios_pago.nombre as metodo_pago, pagos.tipo_pago_id, pagos.int_id_forma_pago,
+                CASE
+                    WHEN pagos.deleted_at IS NOT NULL OR compras.deleted_at IS NOT NULL THEN 'Eliminado'
+                    WHEN pagos.anulado_pdp = TRUE THEN 'Anulado'
+                    ELSE estados_pago.nombre
+                END as estado, actividades.id as actividad_id, puntos_de_pago.id as punto_pago_id, puntos_de_pago.nombre as punto_pago")
+            ->selectRaw('CASE WHEN estados_pago.estado_final_inscripcion = TRUE
+                AND COALESCE(estados_pago.estado_anulado_inscripcion, FALSE) = FALSE
+                AND COALESCE(estados_pago.estado_pendiente, FALSE) = FALSE
+                AND pagos.anulado_pdp = FALSE AND pagos.deleted_at IS NULL AND compras.deleted_at IS NULL
+                THEN 1 ELSE 0 END as pago_aprobado')
+            ->addSelect('compras.destinatario_id', 'destinatarios_compra.nombre as destinatario')
             ->whereBetween('pagos.fecha', [$this->fechaInicio, $this->fechaFin]);
 
         $union = match ($this->tipoIngreso) {
@@ -230,6 +267,16 @@ class ConsultaTransacciones extends Component
         };
 
         $consulta = DB::query()->fromSub($union, 'movimientos');
+
+        if ($this->estadoPagoFiltro === 'aprobados') {
+            $consulta->where('pago_aprobado', 1);
+        } elseif ($this->estadoPagoFiltro === 'no_aprobados') {
+            $consulta->where('pago_aprobado', 0);
+        }
+
+        if ($this->destinatarioIds !== []) {
+            $consulta->whereIn('destinatario_id', array_map('intval', $this->destinatarioIds));
+        }
 
         if ($this->metodoPagoIds !== []) {
             $consulta->whereIn('tipo_pago_id', array_map('intval', $this->metodoPagoIds));

@@ -7,13 +7,15 @@ use App\Models\ConfiguracionRv;
 use App\Models\SeccionRv;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class GestionarRuedaDeLaVida extends Component
 {
     public function boot(): void
     {
-        \App\Services\PermisosCuentaInicial::autorizar(auth()->user(), 'rueda_de_la_vida.item_rueda_de_la_vida');
+        Gate::authorize('rueda-vida.administrar');
     }
 
     public string $tabActiva = 'secciones';
@@ -21,6 +23,7 @@ class GestionarRuedaDeLaVida extends Component
     public array $seccionesActivas = [];
 
     // --- Propiedades para Gestión de Sección (Área de Vida) ---
+    #[Locked]
     public ?int $seccionIdEditando = null;
 
     public bool $modoEdicionSeccion = false;
@@ -36,8 +39,10 @@ class GestionarRuedaDeLaVida extends Component
     public float $promedioMinimoSeccion = 6.0;
 
     // --- Propiedades para Gestión de Hábito (CampoSeccionRv) ---
+    #[Locked]
     public ?int $campoIdEditando = null;
 
+    #[Locked]
     public ?int $seccionPadreId = null;
 
     public ?string $seccionPadreNombre = '';
@@ -108,16 +113,14 @@ class GestionarRuedaDeLaVida extends Component
      */
     public function cargarConfiguracion(): void
     {
-        $config = ConfiguracionRv::first();
-        if ($config) {
-            $this->nombreGeneral = $config->nombre_general ?? 'Rueda de la Vida';
-            $this->labelPromedioGeneral = $config->label_promedio_general ?? 'Promedio';
-            $this->promedioGeneralMinimo = (float) ($config->promedio_general ?? 6.0);
-            $this->nombreHabitos = $config->nombre_habitos ?? 'Hábitos que debo desarrollar';
-            $this->maxMetas = (int) ($config->max_metas ?? 5);
-            $this->maxHabitosPorMeta = (int) ($config->max_habitos_por_meta ?? 5);
-            $this->periodicidad = (int) ($config->periodicidad ?? 30);
-        }
+        $config = ConfiguracionRv::actual();
+        $this->nombreGeneral = $config->nombre_general;
+        $this->labelPromedioGeneral = $config->label_promedio_general;
+        $this->promedioGeneralMinimo = (float) ($config->promedio_general ?? 6.0);
+        $this->nombreHabitos = $config->nombre_habitos;
+        $this->maxMetas = (int) $config->max_metas;
+        $this->maxHabitosPorMeta = (int) $config->max_habitos_por_meta;
+        $this->periodicidad = (int) $config->periodicidad;
     }
 
     /**
@@ -159,7 +162,7 @@ class GestionarRuedaDeLaVida extends Component
     public function editarSeccion(int $seccionId): void
     {
         $this->resetValidation();
-        $seccion = SeccionRv::findOrFail($seccionId);
+        $seccion = SeccionRv::where('tipo_seccion_id', 1)->findOrFail($seccionId);
 
         $this->seccionIdEditando = $seccion->id;
         $this->modoEdicionSeccion = true;
@@ -180,7 +183,7 @@ class GestionarRuedaDeLaVida extends Component
         $this->validate($this->rulesSeccion());
 
         if ($this->modoEdicionSeccion && $this->seccionIdEditando) {
-            $seccion = SeccionRv::findOrFail($this->seccionIdEditando);
+            $seccion = SeccionRv::where('tipo_seccion_id', 1)->findOrFail($this->seccionIdEditando);
             $seccion->update([
                 'nombre_seccion' => $this->nombreSeccion,
                 'subtitulo_seccion' => $this->subtituloSeccion,
@@ -192,42 +195,46 @@ class GestionarRuedaDeLaVida extends Component
             $this->dispatch('cerrarModal', nombreModal: 'modalSeccionRv');
             $this->dispatch('msn', msnIcono: 'success', msnTitulo: '¡Excelente!', msnTexto: 'El área fue actualizada exitosamente.');
         } else {
-            // Calcular el nuevo orden antes de las secciones fijas (tipo 2 y 3)
-            $ultimoOrdenContador = SeccionRv::where('tipo_seccion_id', 1)->max('orden') ?? 0;
-            $nuevoOrden = $ultimoOrdenContador + 1;
+            $seccion = DB::transaction(function (): SeccionRv {
+                // Calcular el nuevo orden antes de las secciones fijas (tipo 2 y 3)
+                $ultimoOrdenContador = SeccionRv::where('tipo_seccion_id', 1)->max('orden') ?? 0;
+                $nuevoOrden = $ultimoOrdenContador + 1;
 
-            // Desplazar hacia arriba el orden de las secciones de sistema (resumen y encuesta)
-            SeccionRv::where('orden', '>=', $nuevoOrden)->increment('orden');
+                // Desplazar hacia arriba el orden de las secciones de sistema (resumen y encuesta)
+                SeccionRv::where('orden', '>=', $nuevoOrden)->increment('orden');
 
-            $seccion = SeccionRv::create([
-                'titulo_barra' => 'Rueda de la vida',
-                'tipo_seccion_id' => 1,
-                'icono' => $this->iconoSeccion,
-                'orden' => $nuevoOrden,
-                'titulo_steper' => 'Calcula tus hábitos',
-                'nombre_seccion' => $this->nombreSeccion,
-                'subtitulo_seccion' => $this->subtituloSeccion,
-                'descripcion' => '',
-                'label_btn_bienvenida' => '',
-                'label_indice_promedio' => 'Promedio',
-                'label_superior_atras' => 'Volver',
-                'label_superior_adelante' => 'Salir',
-                'label_btn_inferior_adelante' => 'Continuar',
-                'label_btn_inferior_atras' => 'Volver',
-                'min' => 0,
-                'max' => 10,
-                'color' => $this->colorSeccion,
-                'promedio_minimo' => $this->promedioMinimoSeccion,
-            ]);
+                $seccion = SeccionRv::create([
+                    'titulo_barra' => 'Rueda de la vida',
+                    'tipo_seccion_id' => 1,
+                    'icono' => $this->iconoSeccion,
+                    'orden' => $nuevoOrden,
+                    'titulo_steper' => 'Calcula tus hábitos',
+                    'nombre_seccion' => $this->nombreSeccion,
+                    'subtitulo_seccion' => $this->subtituloSeccion,
+                    'descripcion' => '',
+                    'label_btn_bienvenida' => '',
+                    'label_indice_promedio' => 'Promedio',
+                    'label_superior_atras' => 'Volver',
+                    'label_superior_adelante' => 'Salir',
+                    'label_btn_inferior_adelante' => 'Continuar',
+                    'label_btn_inferior_atras' => 'Volver',
+                    'min' => 0,
+                    'max' => 10,
+                    'color' => $this->colorSeccion,
+                    'promedio_minimo' => $this->promedioMinimoSeccion,
+                ]);
 
-            // Por defecto, agregar 1 hábito abierto libre para que el usuario pueda escribir su hábito
-            CampoSeccionRv::create([
-                'nombre' => '',
-                'abierto' => true,
-                'seccion_rv_id' => $seccion->id,
-                'orden' => 1,
-                'color' => $this->colorSeccion,
-            ]);
+                // Por defecto, agregar 1 hábito abierto libre para que el usuario pueda escribir su hábito
+                CampoSeccionRv::create([
+                    'nombre' => '',
+                    'abierto' => true,
+                    'seccion_rv_id' => $seccion->id,
+                    'orden' => 1,
+                    'color' => $this->colorSeccion,
+                ]);
+
+                return $seccion;
+            });
 
             $this->seccionesActivas[] = $seccion->id;
 
@@ -241,7 +248,7 @@ class GestionarRuedaDeLaVida extends Component
      */
     public function subirSeccion(int $seccionId): void
     {
-        $seccionActual = SeccionRv::findOrFail($seccionId);
+        $seccionActual = SeccionRv::where('tipo_seccion_id', 1)->findOrFail($seccionId);
         $seccionAnterior = SeccionRv::where('tipo_seccion_id', 1)
             ->where('orden', '<', $seccionActual->orden)
             ->orderBy('orden', 'desc')
@@ -262,7 +269,7 @@ class GestionarRuedaDeLaVida extends Component
      */
     public function bajarSeccion(int $seccionId): void
     {
-        $seccionActual = SeccionRv::findOrFail($seccionId);
+        $seccionActual = SeccionRv::where('tipo_seccion_id', 1)->findOrFail($seccionId);
         $seccionSiguiente = SeccionRv::where('tipo_seccion_id', 1)
             ->where('orden', '>', $seccionActual->orden)
             ->orderBy('orden', 'asc')
@@ -279,7 +286,7 @@ class GestionarRuedaDeLaVida extends Component
     }
 
     /**
-     * Elimina un área/sección y sus campos.
+     * Archiva un área y sus preguntas.
      */
     public function eliminarSeccion(int $seccionId): void
     {
@@ -293,14 +300,12 @@ class GestionarRuedaDeLaVida extends Component
         }
 
         DB::transaction(function () use ($seccion) {
-            // Eliminar campos relacionados
-            $seccion->campos()->delete();
-            // Eliminar sección (soft delete)
+            $seccion->campos()->reorder()->delete();
             $seccion->delete();
         });
 
         $this->seccionesActivas = array_diff($this->seccionesActivas, [$seccionId]);
-        $this->dispatch('msn', msnIcono: 'success', msnTitulo: '¡Área eliminada!', msnTexto: 'El área y sus hábitos asociados fueron eliminados.');
+        $this->dispatch('msn', msnIcono: 'success', msnTitulo: 'Área archivada', msnTexto: 'El área y sus preguntas ya no aparecen en evaluaciones nuevas.');
     }
 
     // =========================================================================
@@ -313,7 +318,7 @@ class GestionarRuedaDeLaVida extends Component
     public function crearCampo(int $seccionId): void
     {
         $this->resetValidation();
-        $seccion = SeccionRv::findOrFail($seccionId);
+        $seccion = SeccionRv::where('tipo_seccion_id', 1)->findOrFail($seccionId);
 
         $this->seccionPadreId = $seccion->id;
         $this->seccionPadreNombre = $seccion->nombre_seccion;
@@ -363,12 +368,12 @@ class GestionarRuedaDeLaVida extends Component
             $this->dispatch('cerrarModal', nombreModal: 'modalCampoRv');
             $this->dispatch('msn', msnIcono: 'success', msnTitulo: '¡Hábito actualizado!', msnTexto: 'El hábito fue modificado correctamente.');
         } else {
-            $ultimoOrden = CampoSeccionRv::where('seccion_rv_id', $this->seccionPadreId)->max('orden') ?? 0;
+            $area = SeccionRv::where('tipo_seccion_id', 1)->findOrFail($this->seccionPadreId);
+            $ultimoOrden = $area->campos()->max('orden') ?? 0;
 
-            CampoSeccionRv::create([
+            $area->campos()->create([
                 'nombre' => $this->abiertoCampo ? '' : trim($this->nombreCampo),
                 'abierto' => $this->abiertoCampo,
-                'seccion_rv_id' => $this->seccionPadreId,
                 'orden' => $ultimoOrden + 1,
                 'color' => $this->colorCampo,
             ]);
@@ -426,22 +431,21 @@ class GestionarRuedaDeLaVida extends Component
     }
 
     /**
-     * Elimina un hábito de la sección.
+     * Archiva una pregunta del área.
      */
     public function eliminarCampo(int $campoId): void
     {
-        $campo = CampoSeccionRv::findOrFail($campoId);
-        $seccionId = $campo->seccion_rv_id;
-        $campo->delete();
+        DB::transaction(function () use ($campoId): void {
+            $campo = CampoSeccionRv::findOrFail($campoId);
+            $campo->delete();
 
-        // Reordenar los hábitos restantes
-        $camposRestantes = CampoSeccionRv::where('seccion_rv_id', $seccionId)->orderBy('orden', 'asc')->get();
-        foreach ($camposRestantes as $index => $c) {
-            $c->orden = $index + 1;
-            $c->save();
-        }
+            $camposRestantes = CampoSeccionRv::where('seccion_rv_id', $campo->seccion_rv_id)->orderBy('orden')->orderBy('id')->get();
+            foreach ($camposRestantes as $index => $campoRestante) {
+                $campoRestante->update(['orden' => $index + 1]);
+            }
+        });
 
-        $this->dispatch('msn', msnIcono: 'success', msnTitulo: '¡Eliminado!', msnTexto: 'El hábito fue eliminado correctamente.');
+        $this->dispatch('msn', msnIcono: 'success', msnTitulo: 'Pregunta archivada', msnTexto: 'La pregunta ya no aparece en evaluaciones nuevas.');
     }
 
     // =========================================================================
@@ -455,10 +459,7 @@ class GestionarRuedaDeLaVida extends Component
     {
         $this->validate($this->rulesConfiguracion());
 
-        $config = ConfiguracionRv::first();
-        if (! $config) {
-            $config = new ConfiguracionRv;
-        }
+        $config = ConfiguracionRv::actual();
 
         $config->nombre_general = $this->nombreGeneral;
         $config->label_promedio_general = $this->labelPromedioGeneral;

@@ -496,12 +496,12 @@ class PeticionController extends Controller
             $bandera = 1;
 
             $tiposDePeticiones = TipoPeticion::whereIn('id', $request->filtroTipoPeticiones)->select('id', 'nombre')->get();
-            foreach ($tiposDePeticiones as $tipo) {
-                // Tag por tipo de grupo
+            foreach ($tiposDePeticiones as $tipoPeticionItem) {
+                // Tag por tipo de petición
                 $tag = new stdClass;
-                $tag->label = $tipo->nombre;
+                $tag->label = $tipoPeticionItem->nombre;
                 $tag->field = 'filtroTipoPeticiones';
-                $tag->value = $tipo->id;
+                $tag->value = $tipoPeticionItem->id;
                 $tag->fieldAux = '';
                 $tagsBusqueda[] = $tag;
             }
@@ -1200,6 +1200,16 @@ class PeticionController extends Controller
 
         // verificar si cumple el permiso
         $rolActivo->verificacionDelPermiso('peticiones.boton_descargar_excel');
+
+        $request->validate(
+            [
+                'informacionCamposPeticiones' => 'required|array|min:1',
+            ],
+            [
+                'informacionCamposPeticiones.required' => 'Debes seleccionar al menos un campo para exportar.',
+                'informacionCamposPeticiones.min' => 'Debes seleccionar al menos un campo para exportar.',
+            ]
+        );
 
         $configuracion = Configuracion::find(1);
         $camposPeticiones = collect(Helpers::camposPeticiones());

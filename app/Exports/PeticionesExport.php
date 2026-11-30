@@ -58,7 +58,8 @@ class PeticionesExport implements FromView
 
             if ($rolActivo->hasPermissionTo('peticiones.lista_peticiones_todas')) {
                 $peticiones = Peticion::leftJoin('users', 'peticiones.user_id', '=', 'users.id')
-                    ->select('peticiones.*', 'users.foto', 'users.telefono_fijo', 'users.telefono_movil', 'users.telefono_otro', 'users.email', 'users.primer_nombre', 'users.segundo_nombre', 'users.primer_apellido', 'users.genero')
+                    ->leftJoin('sedes', 'users.sede_id', '=', 'sedes.id')
+                    ->select('peticiones.*', 'users.foto', 'users.telefono_fijo', 'users.telefono_movil', 'users.telefono_otro', 'users.email', 'users.primer_nombre', 'users.segundo_nombre', 'users.primer_apellido', 'users.sede_id', 'sedes.nombre as nombre_sede', \DB::raw('COALESCE(users.genero, peticiones.genero_externo) as genero'))
                     ->get();
             }
 
@@ -73,36 +74,67 @@ class PeticionesExport implements FromView
         }
 
         // Filtro por fechas
-        $filtroFechaIni = $this->parametrosBusqueda && $this->parametrosBusqueda->filtroFechaIni ? $this->parametrosBusqueda->filtroFechaIni : Carbon::now()->firstOfYear()->format('Y-m-d');
-        $filtroFechaFin = $this->parametrosBusqueda && $this->parametrosBusqueda->filtroFechaFin ? $this->parametrosBusqueda->filtroFechaFin : Carbon::now()->format('Y-m-d');
+        $filtroFechaIni = ! empty($this->parametrosBusqueda?->filtroFechaIni)
+          ? $this->parametrosBusqueda->filtroFechaIni
+          : Carbon::now()->firstOfYear()->format('Y-m-d');
+        $filtroFechaFin = ! empty($this->parametrosBusqueda?->filtroFechaFin)
+          ? $this->parametrosBusqueda->filtroFechaFin
+          : Carbon::now()->format('Y-m-d');
         $peticiones = $peticiones->whereBetween('fecha', [$filtroFechaIni, $filtroFechaFin]);
 
         // Filtro por persona
-        if ($this->parametrosBusqueda && isset($this->parametrosBusqueda->persona_id)) {
-            $peticiones = $peticiones->whereIn('user_id', $this->parametrosBusqueda->persona_id);
+        if (! empty($this->parametrosBusqueda?->persona_id)) {
+            $peticiones = $peticiones->whereIn('user_id', (array) $this->parametrosBusqueda->persona_id);
         }
 
         // filtro por tipo peticiones
-        if ($this->parametrosBusqueda && isset($this->parametrosBusqueda->filtroTipoPeticiones)) {
-            $peticiones = $peticiones->whereIn('tipo_peticion_id', $this->parametrosBusqueda->filtroTipoPeticiones);
+        if (! empty($this->parametrosBusqueda?->filtroTipoPeticiones)) {
+            $peticiones = $peticiones->whereIn('tipo_peticion_id', (array) $this->parametrosBusqueda->filtroTipoPeticiones);
         }
 
         // filtro por formularios de usuario
-        if ($this->parametrosBusqueda && isset($this->parametrosBusqueda->filtroFormularios)) {
-            $peticiones = $peticiones->whereIn('formulario_usuario_id', $this->parametrosBusqueda->filtroFormularios);
+        if (! empty($this->parametrosBusqueda?->filtroFormularios)) {
+            $peticiones = $peticiones->whereIn('formulario_usuario_id', (array) $this->parametrosBusqueda->filtroFormularios);
+        }
+
+        // filtro por paises
+        if (! empty($this->parametrosBusqueda?->filtroPaises)) {
+            $peticiones = $peticiones->whereIn('pais_id', (array) $this->parametrosBusqueda->filtroPaises);
+        }
+
+        // filtro por sedes
+        if (! empty($this->parametrosBusqueda?->filtroSedes)) {
+            $peticiones = $peticiones->whereIn('sede_id', (array) $this->parametrosBusqueda->filtroSedes);
+        }
+
+        // filtro por estado de asignación
+        $filtroAsignacion = $this->parametrosBusqueda?->filtroAsignacion ?? '';
+        if ($filtroAsignacion === 'asignadas') {
+            $peticiones = $peticiones->whereNotNull('asignacion_peticion_id');
+        } elseif ($filtroAsignacion === 'sin_asignar') {
+            $peticiones = $peticiones->whereNull('asignacion_peticion_id');
+        } elseif ($filtroAsignacion === 'asignadas_a_mi') {
+            $peticiones = $peticiones->where('asignacion_peticion_id', auth()->id());
+        }
+
+        // filtro por origen (registrados / externos / todas)
+        $filtroOrigen = $this->parametrosBusqueda?->filtroOrigen ?? '';
+        if ($filtroOrigen === 'registrados') {
+            $peticiones = $peticiones->whereNotNull('user_id');
+        } elseif ($filtroOrigen === 'externos') {
+            $peticiones = $peticiones->whereNull('user_id');
         }
 
         // filtro por desea pertenecer a la iglesia (solo externos)
-        if ($this->parametrosBusqueda && isset($this->parametrosBusqueda->filtroDeseaPertenecer) && $this->parametrosBusqueda->filtroDeseaPertenecer !== '') {
-            if ($this->parametrosBusqueda->filtroDeseaPertenecer === 'si') {
-                $peticiones = $peticiones->filter(fn ($p) => empty($p->user_id) && (bool) $p->desea_pertenecer_iglesia === true);
-            } elseif ($this->parametrosBusqueda->filtroDeseaPertenecer === 'no') {
-                $peticiones = $peticiones->filter(fn ($p) => empty($p->user_id) && ! $p->desea_pertenecer_iglesia);
-            }
+        $filtroDeseaPertenecer = $this->parametrosBusqueda?->filtroDeseaPertenecer ?? '';
+        if ($filtroDeseaPertenecer === 'si') {
+            $peticiones = $peticiones->filter(fn ($p) => empty($p->user_id) && (bool) $p->desea_pertenecer_iglesia === true);
+        } elseif ($filtroDeseaPertenecer === 'no') {
+            $peticiones = $peticiones->filter(fn ($p) => empty($p->user_id) && ! $p->desea_pertenecer_iglesia);
         }
 
-        // Busqueda por palabra clave
-        if ($this->parametrosBusqueda && isset($this->parametrosBusqueda->buscar)) {
+        // Busqueda por palabra clave (nombres, correos, ciudad, telefonos)
+        if (! empty($this->parametrosBusqueda?->buscar)) {
             $buscar = htmlspecialchars($this->parametrosBusqueda->buscar);
             $buscar = Helpers::sanearStringConEspacios($buscar);
             $buscar = str_replace(["'"], '', $buscar);
@@ -110,72 +142,87 @@ class PeticionesExport implements FromView
 
             foreach ($buscar_array as $palabra) {
                 $peticiones = $peticiones->filter(function ($peticion) use ($palabra) {
-                    $respuesta = stristr(Helpers::sanearStringConEspacios($peticion->primer_nombre), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->segundo_nombre), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->primer_apellido), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->segundo_apellido), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->identificacion), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->direccion), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->telefono_movil), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->email), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->nombre_externo), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->email_externo), $palabra) !== false ||
-                    stristr(Helpers::sanearStringConEspacios($peticion->telefono_externo), $palabra) !== false;
+                    $nombre = $peticion->user_id
+                      ? trim(($peticion->primer_nombre ?? '').' '.($peticion->segundo_nombre ?? '').' '.($peticion->primer_apellido ?? '').' '.($peticion->segundo_apellido ?? ''))
+                      : ($peticion->nombre_externo ?? '');
 
-                    return $respuesta;
+                    $email = $peticion->user_id ? ($peticion->email ?? '') : ($peticion->email_externo ?? '');
+                    $ciudad = $peticion->ciudad ?? '';
+                    $telefonos = $peticion->user_id
+                      ? (($peticion->telefono_fijo ?? '').' '.($peticion->telefono_movil ?? '').' '.($peticion->telefono_otro ?? ''))
+                      : ($peticion->telefono_externo ?? '');
+
+                    $textoCompleto = Helpers::sanearStringConEspacios($nombre.' '.$email.' '.$ciudad.' '.$telefonos);
+
+                    return stristr($textoCompleto, $palabra) !== false;
                 });
             }
         }
 
-        $peticiones = $peticiones->toQuery()
-            ->leftJoin('users', 'peticiones.user_id', '=', 'users.id')
-            ->select('peticiones.*', 'users.foto', 'users.telefono_fijo', 'users.telefono_movil', 'users.telefono_otro', 'users.email', 'users.primer_nombre', 'users.segundo_nombre', 'users.primer_apellido', 'users.sede_id', \DB::raw('COALESCE(users.genero, peticiones.genero_externo) as genero'))
-            ->with(['pais', 'tipoPeticion', 'autorCreacion', 'asignado', 'formularioUsuario'])
-            ->get();
+        if ($peticiones->isNotEmpty()) {
+            $peticiones = $peticiones->toQuery()
+                ->leftJoin('users', 'peticiones.user_id', '=', 'users.id')
+                ->leftJoin('sedes', 'users.sede_id', '=', 'sedes.id')
+                ->select('peticiones.*', 'users.foto', 'users.telefono_fijo', 'users.telefono_movil', 'users.telefono_otro', 'users.email', 'users.primer_nombre', 'users.segundo_nombre', 'users.primer_apellido', 'users.sede_id', 'sedes.nombre as nombre_sede', \DB::raw('COALESCE(users.genero, peticiones.genero_externo) as genero'))
+                ->with([
+                    'pais',
+                    'tipoPeticion',
+                    'autorCreacion' => fn ($query) => $query->withTrashed(),
+                    'asignado' => fn ($query) => $query->withTrashed(),
+                    'formularioUsuario',
+                    'usuario.sede',
+                ])
+                ->orderBy('peticiones.id', 'desc')
+                ->get();
 
-        $peticiones->map(function ($peticion) {
+            $peticiones->map(function ($peticion) {
 
-            if ($peticion->estado) {
-                $peticion->estado = Helpers::estadoPeticion($peticion->estado);
-            }
+                if ($peticion->estado) {
+                    $peticion->estado = Helpers::estadoPeticion($peticion->estado);
+                }
 
-            if ($peticion->autor_creacion_id) {
-                // usuarioCreacion
-                $usuarioCreacion = $peticion->autorCreacion;
-                $peticion->usuarioCreacion = ($usuarioCreacion && $peticion->user_id != $usuarioCreacion->id)
-                ? $usuarioCreacion->nombre(3)
-                : 'Autogestión';
-            } else {
-                $peticion->usuarioCreacion = 'Autogestión';
-            }
+                if ($peticion->autor_creacion_id) {
+                    // usuarioCreacion
+                    $usuarioCreacion = $peticion->autorCreacion;
+                    $peticion->usuarioCreacion = ($usuarioCreacion && $peticion->user_id != $usuarioCreacion->id)
+                    ? $usuarioCreacion->nombre(3)
+                    : 'Autogestión';
+                } else {
+                    $peticion->usuarioCreacion = 'Autogestión';
+                }
 
-            if ($peticion->user_id) {
-                $peticion->nombre_solicitante = $peticion->primer_nombre.' '.$peticion->segundo_nombre.' '.$peticion->primer_apellido;
-                $peticion->email_solicitante = $peticion->email;
+                if ($peticion->user_id) {
+                    $peticion->nombre_solicitante = $peticion->primer_nombre.' '.$peticion->segundo_nombre.' '.$peticion->primer_apellido;
+                    $peticion->email_solicitante = $peticion->email;
 
-                $telefonosArray = [];
-                $peticion->telefono_fijo ? array_push($telefonosArray, $peticion->telefono_fijo) : '';
-                $peticion->telefono_movil ? array_push($telefonosArray, $peticion->telefono_movil) : '';
-                $peticion->telefono_otro ? array_push($telefonosArray, $peticion->telefono_otro) : '';
-                $peticion->telefono_solicitante = $telefonosArray ? implode(', ', $telefonosArray) : 'Sin datos';
+                    $telefonosArray = [];
+                    $peticion->telefono_fijo ? array_push($telefonosArray, $peticion->telefono_fijo) : '';
+                    $peticion->telefono_movil ? array_push($telefonosArray, $peticion->telefono_movil) : '';
+                    $peticion->telefono_otro ? array_push($telefonosArray, $peticion->telefono_otro) : '';
+                    $peticion->telefono_solicitante = $telefonosArray ? implode(', ', $telefonosArray) : 'Sin datos';
 
-                $peticion->genero_solicitante = $peticion->genero == 1 ? 'Mujer' : 'Hombre';
-            } else {
-                $peticion->nombre_solicitante = $peticion->nombre_externo;
-                $peticion->email_solicitante = $peticion->email_externo;
-                $peticion->telefono_solicitante = $peticion->telefono_externo;
-                $peticion->genero_solicitante = $peticion->genero_externo == 1 ? 'Mujer' : 'Hombre';
-            }
+                    $peticion->genero_solicitante = $peticion->genero == 1 ? 'Mujer' : 'Hombre';
+                    $peticion->nombreSede = $peticion->nombre_sede ?? ($peticion->usuario?->sede?->nombre ?? 'Sin sede');
+                } else {
+                    $peticion->nombre_solicitante = $peticion->nombre_externo;
+                    $peticion->email_solicitante = $peticion->email_externo;
+                    $peticion->telefono_solicitante = $peticion->telefono_externo;
+                    $peticion->genero_solicitante = $peticion->genero_externo == 1 ? 'Mujer' : 'Hombre';
+                    $peticion->nombreSede = 'N/A';
+                }
 
-            if ($peticion->pais_id) {
-                $peticion->paisNombre = $peticion->pais ? $peticion->pais->nombre : 'No indicado';
-            } else {
-                $peticion->paisNombre = 'No indicado';
-            }
+                if ($peticion->pais_id) {
+                    $peticion->paisNombre = $peticion->pais ? $peticion->pais->nombre : 'No indicado';
+                } else {
+                    $peticion->paisNombre = 'No indicado';
+                }
 
-            $usuarioAsignado = $peticion->asignado;
-            $peticion->asignado_a = $usuarioAsignado ? $usuarioAsignado->nombre(3) : 'Sin asignar';
-        });
+                $usuarioAsignado = $peticion->asignado;
+                $peticion->asignado_a = $usuarioAsignado ? $usuarioAsignado->nombre(3) : 'Sin asignar';
+            });
+        } else {
+            $peticiones = collect();
+        }
 
         return view('contenido.paginas.peticiones.exportar.exportarPeticiones', [
             'peticiones' => $peticiones,

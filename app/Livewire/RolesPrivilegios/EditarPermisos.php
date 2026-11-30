@@ -26,12 +26,17 @@ class EditarPermisos extends Component
         $this->rolActivo = auth()->user()->roles()->wherePivot('activo', true)->first();
     }
 
-    public function togglePermiso($permisoName, $estado)
+    public function togglePermiso(string $permisoName, bool $estado): void
     {
+        $permiso = Permission::query()
+            ->where('guard_name', $this->role->guard_name)
+            ->where('name', $permisoName)
+            ->firstOrFail();
+
         if ($estado) {
-            $this->role->givePermissionTo($permisoName);
+            $this->role->givePermissionTo($permiso);
         } else {
-            $this->role->revokePermissionTo($permisoName);
+            $this->role->revokePermissionTo($permiso);
         }
         // Refrescamos los permisos en memoria del objeto role para que la vista refleje el cambio
         $this->role->unsetRelation('permissions');
@@ -50,8 +55,13 @@ class EditarPermisos extends Component
             return;
         }
 
-        // 1. Asignar los permisos del bloque al rol
-        $this->role->givePermissionTo($permisoNames);
+        $permisos = Permission::query()
+            ->where('guard_name', $this->role->guard_name)
+            ->whereIn('name', $permisoNames)
+            ->get();
+
+        abort_unless($permisos->count() === count(array_unique($permisoNames)), 404);
+        $this->role->givePermissionTo($permisos);
 
         // 2. Refrescar la relación de permisos en memoria
         $this->role->unsetRelation('permissions');

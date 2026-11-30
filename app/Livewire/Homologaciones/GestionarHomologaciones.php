@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Homologaciones;
 
+use App\Exports\HomologacionesExport;
 use App\Models\CrecimientoUsuario;
 use App\Models\Escuela;
 use App\Models\EstadoPasoCrecimientoUsuario;
@@ -25,6 +26,8 @@ use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class GestionarHomologaciones extends Component
 {
@@ -920,12 +923,41 @@ class GestionarHomologaciones extends Component
         ]);
     }
 
+    /**
+     * Descarga todas las páginas de la escuela consultada con los mismos permisos y filtros del listado.
+     */
+    public function exportarExcel(): BinaryFileResponse
+    {
+        abort_unless(Auth::user()?->rolActivoParaPermisos()?->hasAnyPermission([
+            'escuelas.homologaciones', 'escuelas.subitem_homologaciones',
+        ]), 403);
+        abort_if($this->escuelaConsultadaId === null, 422, 'Primero consulta una escuela.');
+
+        $escuela = Escuela::findOrFail($this->escuelaConsultadaId);
+
+        return Excel::download(new HomologacionesExport($escuela->nombre, [
+            'materia' => $this->consultaHomologacionesPorEscuela(MateriaAprobadaUsuario::query(), 'materia'),
+            'nivel' => $this->consultaHomologacionesPorEscuela(NivelAprobadoUsuario::query(), 'nivel'),
+        ]), 'homologaciones-escuela-'.$escuela->id.'-'.now()->format('Y-m-d-His').'.xlsx');
+    }
+
+    /**
+     * Pagina la consulta compartida sin alterar el orden utilizado en la descarga.
+     */
     private function homologacionesPorEscuela(Builder $consulta, string $relacion, string $pagina): LengthAwarePaginator
+    {
+        return $this->consultaHomologacionesPorEscuela($consulta, $relacion)
+            ->paginate(25, pageName: $pagina);
+    }
+
+    /**
+     * Centraliza el filtro de escuela, las relaciones y el orden para la tabla y el Excel.
+     */
+    private function consultaHomologacionesPorEscuela(Builder $consulta, string $relacion): Builder
     {
         return $consulta->where('es_homologacion', true)
             ->whereHas($relacion, fn (Builder $academico) => $academico->where('escuela_id', $this->escuelaConsultadaId))
             ->with([$relacion, 'user' => fn ($usuario) => $usuario->withTrashed()])
-            ->latest('id')
-            ->paginate(25, pageName: $pagina);
+            ->latest('id');
     }
 }

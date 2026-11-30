@@ -231,17 +231,19 @@ class UsuariosParaBusqueda extends Component
                 $agregar = in_array($this->grupo->tipoGrupo->id, $this->tiposGruposNoPrivilegioAsignar) ? false : true;
             }
 
-            // Validacíon adicional de integrantes-grupo
-            if ($this->modulo == 'integrantes-grupo' && ! $this->rolActivo->hasPermissionTo('grupos.privilegio_asignar_asistente_todo_tipo_asistente_a_un_grupo')) {
+            // Validación adicional de integrantes-grupo y encargados-grupo según tipos de usuario permitidos
+            if (in_array($this->modulo, ['integrantes-grupo', 'encargados-grupo'], true) && ! $this->rolActivo->hasPermissionTo('grupos.privilegio_asignar_asistente_todo_tipo_asistente_a_un_grupo')) {
                 $tipoGrupo = $this->grupo->tipoGrupo;
+                $columnaPivot = $this->modulo === 'encargados-grupo' ? 'para_encargados' : 'para_asistentes';
                 $usuarioPermintidos = $tipoGrupo->tipoUsuariosPermitidos()
-                    ->wherePivot('para_asistentes', '=', true)
+                    ->wherePivot($columnaPivot, '=', true)
                     ->where('tipo_usuario_id', '=', $user->tipo_usuario_id)
                     ->count();
 
                 if ($usuarioPermintidos <= 0) {
                     $agregar = false;
-                    $msnTexto = 'No es posible asignar un <b>'.$user->tipoUsuario->nombre.'</b> a un grupo tipo <b>'.$this->grupo->tipoGrupo->nombre.'</b>. Por favor, consulte a su administrador.';
+                    $rolDestino = $this->modulo === 'encargados-grupo' ? 'encargado' : 'integrante';
+                    $msnTexto = 'No es posible asignar un <b>'.$user->tipoUsuario->nombre.'</b> como '.$rolDestino.' a un grupo tipo <b>'.$this->grupo->tipoGrupo->nombre.'</b>. Por favor, consulte a su administrador.';
                 }
             }
 

@@ -1259,6 +1259,35 @@ $configData = Helper::appClasses();
 
     <div class="col-md-12">
       <div class="card mb-4">
+        <h5 class="card-header text-black fw-semibold">Tiempo con Dios</h5>
+        <div class="card-body">
+          <div class="row align-items-start g-4">
+            <div class="col-md-7">
+              <label for="imagenBienvenidaTiempoConDios" class="form-label fw-semibold">Imagen de bienvenida</label>
+              <input class="form-control @error('imagenBienvenidaTiempoConDios') is-invalid @enderror" type="file"
+                id="imagenBienvenidaTiempoConDios" name="imagenBienvenidaTiempoConDios" accept="image/jpeg,image/png,image/webp"
+                aria-describedby="ayudaImagenTiempoConDios" />
+              <small id="ayudaImagenTiempoConDios" class="text-muted d-block mt-2">
+                Se mostrará en la pantalla de bienvenida de Tiempo con Dios. Formatos JPG, PNG o WEBP, máximo 4 MB.
+                Usa una imagen vertical, preferiblemente de 1000 × 1200 px, con el contenido principal centrado.
+              </small>
+              <p class="small text-muted mt-2 mb-0">Guarda la configuración para aplicar el cambio. Si no seleccionas una imagen, se conserva la actual.</p>
+              @error('imagenBienvenidaTiempoConDios')
+                <span class="invalid-feedback d-block">{{ $message }}</span>
+              @enderror
+            </div>
+            <div class="col-md-5">
+              <span class="small text-muted d-block mb-2">Imagen actual</span>
+              <img src="{{ $configuracion->imagen_bienvenida_tiempo_con_dios_url }}" alt="Imagen actual de bienvenida de Tiempo con Dios"
+                class="img-fluid rounded border shadow-sm" style="max-height: 280px; width: auto;" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-12">
+      <div class="card mb-4">
         <h5 class="card-header text-black fw-semibold">Donaciones / Ofrendas Online</h5>
         <div class="card-body">
           <div class="row">

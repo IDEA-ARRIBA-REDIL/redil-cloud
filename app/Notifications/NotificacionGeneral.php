@@ -13,10 +13,12 @@ class NotificacionGeneral extends Notification implements ShouldQueue
     use Queueable;
 
     /**
-     * @param  array{titulo: string, mensaje: string, icono: string, url: string|null, color: string}  $datos
+     * @param  array{titulo: string, mensaje: string, icono: string, url: string|null, color: string, expira_en?: string}  $datos
+     * @param  array<int, string>  $canales
      */
     public function __construct(
-        public array $datos
+        public array $datos,
+        private array $canales = ['database', WebPushChannel::class],
     ) {}
 
     /**
@@ -26,7 +28,7 @@ class NotificacionGeneral extends Notification implements ShouldQueue
      */
     public function via(object $notifiable): array
     {
-        return ['database', WebPushChannel::class];
+        return $this->canales;
     }
 
     /**
@@ -42,6 +44,7 @@ class NotificacionGeneral extends Notification implements ShouldQueue
             'icono' => $this->datos['icono'] ?? 'ti-bell',
             'color' => $this->datos['color'] ?? 'primary',
             'url' => $this->datos['url'] ?? null,
+            'expira_en' => $this->datos['expira_en'] ?? null,
         ];
     }
 

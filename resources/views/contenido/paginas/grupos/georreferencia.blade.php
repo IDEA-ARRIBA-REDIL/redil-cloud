@@ -57,7 +57,7 @@ $isFooter = ($isFooter ?? false);
   // función que crea el pin o marcador
   function crearMarcador(lat, lng){
     let IconoGrupo = L.icon({
-      iconUrl: "{{ tenant_asset('img/pines-mapa/'.$grupo->tipoGrupo->geo_icono) }}",
+      iconUrl: "{{ $grupo->tipoGrupo?->geo_icono_url ?? \Illuminate\Support\Facades\Storage::disk('global_media')->url('pines-mapa/default.png') }}",
       iconSize: [35, 45],
       iconAnchor: [27, 27],
       popupAnchor: [0, -14]
@@ -74,18 +74,25 @@ $isFooter = ($isFooter ?? false);
     map.flyTo([lat, lng], 13);
   }
 
-</script>
+  window.map = map;
 
-<script type="module">
   window.addEventListener('verEnElMapa', event => {
-    map.flyTo(new L.LatLng(event.detail.latitud, event.detail.longitud), event.detail.zoom);
+    const detail = Array.isArray(event.detail) ? event.detail[0] : event.detail;
+    if (!detail || detail.latitud === undefined || detail.longitud === undefined) {
+      return;
+    }
+    map.flyTo(new L.LatLng(parseFloat(detail.latitud), parseFloat(detail.longitud)), detail.zoom || 14);
   });
 
   window.addEventListener('msn', event => {
+    const detail = Array.isArray(event.detail) ? event.detail[0] : event.detail;
+    if (!detail) {
+      return;
+    }
     Swal.fire({
-      title: event.detail.msnTitulo,
-      html: event.detail.msnTexto,
-      icon: event.detail.msnIcono,
+      title: detail.msnTitulo,
+      html: detail.msnTexto,
+      icon: detail.msnIcono,
       customClass: {
         confirmButton: 'btn btn-primary'
       },

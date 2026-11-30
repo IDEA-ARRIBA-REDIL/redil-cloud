@@ -6,6 +6,69 @@
 
 @section('title', 'Detalle KPI ' . Helper::termino('consolidacion', minuscula: true) . ' (Dashboard)')
 
+@section('page-style')
+  @vite([
+    'resources/assets/vendor/libs/sweetalert2/sweetalert2.scss',
+    'resources/assets/vendor/libs/select2/select2.scss',
+  ])
+@endsection
+
+@section('vendor-script')
+  @vite([
+    'resources/assets/vendor/libs/sweetalert2/sweetalert2.js',
+    'resources/assets/vendor/libs/select2/select2.js',
+  ])
+@endsection
+
+@section('page-script')
+  <script type="module">
+    $(document).ready(function() {
+      $('.select2GeneradorExcel').select2({
+        placeholder: 'Selecciona los campos a exportar',
+        dropdownParent: $('#modalGeneradorExcel')
+      });
+
+      $('#modalGeneradorExcel').on('scroll', function() {
+        $(this).find('.select2GeneradorExcel').each(function() {
+          $(this).select2({
+            placeholder: 'Selecciona los campos a exportar',
+            dropdownParent: $('#modalGeneradorExcel')
+          });
+        });
+      });
+
+      $('#formGeneradorExcel').on('submit', function(e) {
+        const camposUsuario = $('#camposUsuarioExport').val() || [];
+        const tareasSeleccionadas = $('#tareasConsolidacionExport').val() || [];
+        if (camposUsuario.length === 0 && tareasSeleccionadas.length === 0) {
+          e.preventDefault();
+          Swal.fire({
+            title: 'Selecciona al menos un campo',
+            text: 'Debes elegir al menos un campo de usuario o una tarea para generar el informe en Excel.',
+            icon: 'warning',
+            confirmButtonText: 'Entendido',
+            customClass: {
+              confirmButton: 'btn btn-primary waves-effect waves-light'
+            },
+            buttonsStyling: false
+          });
+        }
+      });
+
+      $('.clearAllItems').click(function() {
+        const value = $(this).data('select');
+        $('#' + value).val(null).trigger('change');
+      });
+
+      $('.selectAllItems').click(function() {
+        const value = $(this).data('select');
+        $('#' + value + ' > option').prop('selected', true);
+        $('#' + value).trigger('change');
+      });
+    });
+  </script>
+@endsection
+
 @section('content')
 
   <div class="d-flex align-items-center mb-1">
@@ -81,9 +144,9 @@
                 </div>
             </div>
             <div class="col-3 d-flex justify-content-end">
-                <a href="{{ route('consolidacion.dashboard.detalle-kpi.exportar', request()->all()) }}" class="btn btn-outline-secondary waves-effect px-2 px-md-3">
+                <button type="button" class="btn btn-outline-secondary waves-effect px-2 px-md-3" data-bs-toggle="offcanvas" data-bs-target="#modalGeneradorExcel">
                     <span class="d-none d-md-block fw-semibold">Descargar excel</span><i class="ti ti-file-download ms-1"></i>
-                </a> 
+                </button>
             </div>
         </div>
     </div>
@@ -126,6 +189,11 @@
       @php
         $reporteBaja = $usuario->obtenerReporteBajaPorBitacora($inicio ?? null, $fin ?? null);
         $estaDadoDeBaja = $reporteBaja !== null || $usuario->trashed();
+        $ubicacionTexto = $usuario->ubicacionTexto();
+        $tipoDocumentoAbrev = $usuario->tipoIdentificacion?->abreviatura;
+        $documentoTexto = $usuario->identificacion
+            ? ($tipoDocumentoAbrev ? $tipoDocumentoAbrev . ' - ' . $usuario->identificacion : $usuario->identificacion)
+            : 'No indicado';
       @endphp
       <div class="col-12 col-md-6">
         <div class="card h-100 rounded-3 shadow-sm border">
@@ -187,6 +255,22 @@
                 <hr class="my-1 border-1 opacity-25">
               </div>
 
+              <!-- Documento -->
+              <div class="col-6 d-flex flex-column">
+                <small class="text-black"><i class="ti ti-id me-1"></i>{{ $usuario->tipoIdentificacion ? $usuario->tipoIdentificacion->nombre : 'Documento' }}</small>
+                <span class="fw-semibold text-black text-truncate" title="{{ $documentoTexto }}">
+                  {{ $documentoTexto }}
+                </span>
+              </div>
+
+              <!-- Estado civil -->
+              <div class="col-6 d-flex flex-column">
+                <small class="text-black"><i class="ti ti-heart me-1"></i>Estado civil</small>
+                <span class="fw-semibold text-black text-truncate" title="{{ $usuario->estadoCivil->nombre ?? 'No especificado' }}">
+                  {{ $usuario->estadoCivil->nombre ?? 'No especificado' }}
+                </span>
+              </div>
+
               <!-- Sede -->
               <div class="col-6 d-flex flex-column">
                 <small class="text-black"><i class="ti ti-building me-1"></i>Sede</small>
@@ -200,6 +284,14 @@
                 <small class="text-black"><i class="ti ti-cake me-1"></i>Edad</small>
                 <span class="fw-semibold text-black">
                   {{ $usuario->fecha_nacimiento ? ($usuario->edad() > 1 ? $usuario->edad().' años' : $usuario->edad().' año') : 'No indicada' }}
+                </span>
+              </div>
+
+              <!-- Ubicación -->
+              <div class="col-6 d-flex flex-column">
+                <small class="text-black"><i class="ti ti-map-pin me-1"></i>Ubicación</small>
+                <span class="fw-semibold text-black text-truncate" title="{{ $ubicacionTexto ?? 'No especificada' }}">
+                  {{ $ubicacionTexto ?? 'No especificada' }}
                 </span>
               </div>
 
@@ -264,4 +356,64 @@
   <div class="mt-4">
     {{ $usuarios->appends(request()->query())->links() }}
   </div>
+
+  <!-- Offcanvas generador de excel -->
+  <form id="formGeneradorExcel" class="forms-sample" method="POST" action="{{ route('consolidacion.dashboard.detalle-kpi.exportar') }}">
+    @csrf
+    <input type="hidden" name="kpi" value="{{ $kpi }}">
+    <input type="hidden" name="bloques_seleccionados" value="{{ implode(',', $bloquesSeleccionados) }}">
+    <input type="hidden" name="sedes_seleccionadas" value="{{ implode(',', $sedesSeleccionadas) }}">
+    <input type="hidden" name="rango_fechas" value="{{ $rangoFechas }}">
+    <input type="hidden" name="buscar" value="{{ request('buscar') }}">
+    @if(isset($bloqueDetalle))
+      <input type="hidden" name="bloque_id" value="{{ $bloqueDetalle->id }}">
+    @endif
+    @if(isset($sedeDetalle))
+      <input type="hidden" name="sede_id" value="{{ $sedeDetalle->id }}">
+    @endif
+
+    <div class="offcanvas offcanvas-end event-sidebar modalSelect2" tabindex="-1" id="modalGeneradorExcel" aria-labelledby="modalGeneradorExcelLabel">
+      <div class="offcanvas-header my-1 px-8">
+        <h4 class="offcanvas-title fw-bold text-primary" id="modalGeneradorExcelLabel">
+          Exportar a excel
+        </h4>
+        <button type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+      </div>
+      <div class="offcanvas-body pt-6 px-8">
+        <div class="mb-4">
+          <span class="text-black ti-14px mb-4">Selecciona los campos que deseas exportar en el archivo excel.</span>
+        </div>
+
+        <div class="row">
+          <!-- Información de la persona -->
+          <div class="col-12 mb-4">
+            <label for="camposUsuarioExport" class="form-label">Información de la persona <br>
+              (<a href="javascript:;" data-select="camposUsuarioExport" class="selectAllItems"><span class="fw-medium">Seleccionar todos</span></a> | <a href="javascript:;" data-select="camposUsuarioExport" class="clearAllItems"><span class="fw-medium">Quitar todos</span></a>)
+            </label>
+            <select id="camposUsuarioExport" name="campos_usuario[]" class="select2GeneradorExcel form-select" multiple>
+              @foreach($camposUsuarioExport as $clave => $etiqueta)
+                <option value="{{ $clave }}">{{ $etiqueta }}</option>
+              @endforeach
+            </select>
+          </div>
+
+          <!-- Tareas de consolidación -->
+          <div class="col-12 mb-3">
+            <label for="tareasConsolidacionExport" class="form-label">Tareas de {{ Helper::termino('consolidacion', minuscula: true) }} (según rango de fechas) <br>
+              (<a href="javascript:;" data-select="tareasConsolidacionExport" class="selectAllItems"><span class="fw-medium">Seleccionar todos</span></a> | <a href="javascript:;" data-select="tareasConsolidacionExport" class="clearAllItems"><span class="fw-medium">Quitar todos</span></a>)
+            </label>
+            <select id="tareasConsolidacionExport" name="tareas_consolidacion[]" class="select2GeneradorExcel form-select" multiple>
+              @foreach($tareasConsolidacion as $tarea)
+                <option value="{{ $tarea->id }}">{{ $tarea->nombre }}</option>
+              @endforeach
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="offcanvas-footer p-5 border-top border-2 px-8">
+        <button type="submit" class="btnGuardar btn btn-sm py-2 px-4 rounded-pill btn-primary waves-effect waves-light">Exportar</button>
+        <button type="button" data-bs-dismiss="offcanvas" class="btn btn-sm py-2 px-4 rounded-pill btn-outline-secondary waves-effect">Cancelar</button>
+      </div>
+    </div>
+  </form>
 @endsection

@@ -7,7 +7,7 @@ use App\Models\InformeGrupo;
 use App\Models\IntegranteGrupo;
 use App\Models\TipoAsignacion;
 use App\Models\User;
-use Illuminate\Support\Facades\Http;
+use App\Services\GeocodingService;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -16,6 +16,7 @@ class MapaGeoAsignacion extends Component
 
   public $verListaBusqueda = false;
   public $busqueda = '', $respuesta = 'no', $resultadosBusqueda = [];
+  public bool $faltaApiKey = false;
   public $rolActivo;
 
   public function mount()
@@ -115,6 +116,8 @@ class MapaGeoAsignacion extends Component
         // actualizo la sede del asistente a la sede del grupo
         $usuario->asignarSede($grupoId);
 
+        $this->dispatch('grupo-asignado-mapa', grupoId: (int) $grupo->id);
+
         $this->dispatch(
           'msn',
           msnIcono: 'success',
@@ -157,16 +160,39 @@ class MapaGeoAsignacion extends Component
     );
   }
 
+  public function updatedBusqueda(): void
+  {
+    $this->buscarDireccion();
+  }
+
+  public function buscarDireccion(): void
+  {
+    $consulta = trim((string) $this->busqueda);
+
+    if (mb_strlen($consulta) <= 3) {
+      $this->resultadosBusqueda = [];
+      $this->faltaApiKey = false;
+
+      return;
+    }
+
+    $geocoding = app(GeocodingService::class);
+
+    if (! $geocoding->estaConfigurado()) {
+      $this->faltaApiKey = true;
+      $this->resultadosBusqueda = [];
+      $this->verListaBusqueda = true;
+
+      return;
+    }
+
+    $this->faltaApiKey = false;
+    $this->resultadosBusqueda = $geocoding->buscar($consulta);
+    $this->verListaBusqueda = true;
+  }
+
   public function render()
   {
-
-    if ($this->busqueda && Strlen($this->busqueda) > 3) {
-
-      $this->resultadosBusqueda = [];
-      $response = Http::get("https://nominatim.openstreetmap.org/search?q=$this->busqueda$&format=json");
-
-      $this->resultadosBusqueda = json_decode($response);
-    }
     return view('livewire.usuarios.mapa-geo-asignacion');
   }
 }

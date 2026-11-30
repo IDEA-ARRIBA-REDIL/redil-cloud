@@ -486,6 +486,12 @@ class Helpers
         $item->nombre = '¿Desea pertenecer a la iglesia?';
         $camposPeticiones[] = $item;
 
+        $item = new \stdClass;
+        $item->id = 15;
+        $item->value = 'sede_id';
+        $item->nombre = 'Sede';
+        $camposPeticiones[] = $item;
+
         return $camposPeticiones;
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -53,6 +54,13 @@ class Materia extends Model
         'asistencias_minimas' => 'integer',
         'asistencias_minima_alerta' => 'integer',
     ];
+
+    public function scopeFiltrarPorNombre(Builder $query, string $nombre): Builder
+    {
+        $nombre = trim($nombre);
+
+        return $query->when($nombre !== '', fn (Builder $consulta): Builder => $consulta->whereLike('nombre', '%'.$nombre.'%'));
+    }
 
     // --- Relaciones existentes ---
     public function prerrequisitosMaterias()

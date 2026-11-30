@@ -12,6 +12,7 @@ use App\Http\Controllers\CajaController;
 use App\Http\Controllers\CarritoController;
 use App\Http\Controllers\ConfiguracionController;
 use App\Http\Controllers\ConfiguracionGeneralController;
+use App\Http\Controllers\ConfiguracionTiempoConDiosController;
 use App\Http\Controllers\ConsejeriaController;
 use App\Http\Controllers\ConsolidacionController;
 use App\Http\Controllers\ConsolidadoAcademicoController;
@@ -121,422 +122,9 @@ Route::get('/manifest.json', [PwaController::class, 'manifest']);
 Route::get('/pwa-icon.png', [PwaController::class, 'icon']);
 
 // PWA Push Subscriptions
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth', 'verified', 'throttle:pwa-push'])->group(function () {
     Route::post('/push-subscriptions', [PushSubscriptionController::class, 'store'])->name('push-subscriptions.store');
     Route::delete('/push-subscriptions', [PushSubscriptionController::class, 'destroy'])->name('push-subscriptions.destroy');
-});
-
-// RUTA TEMPORAL DE PRUEBA
-Route::get('/test-notificacion', function () {
-    $user = auth()->user();
-    if ($user) {
-        \Illuminate\Support\Facades\Notification::sendNow($user, new \App\Notifications\NotificacionGeneral([
-            'titulo' => '¡Prueba Push!',
-            'mensaje' => 'Si ves esto, las notificaciones push funcionan correctamente.',
-            'url' => '/dashboard',
-            'icono' => 'ti-message-circle',
-            'color' => 'success',
-        ]));
-
-        return 'Push enviada directamente al navegador. Revisa tu centro de notificaciones.';
-    }
-
-    return 'Inicia sesión primero.';
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE RECORDATORIO DE REPORTES
-Route::get('/test-alerta-reporte', function () {
-    $user = auth()->user() ?? \App\Models\User::first();
-    if (! $user) {
-        return 'No hay usuarios en la base de datos para simular la prueba.';
-    }
-
-    $gruposPendientes = [
-        [
-            'nombre' => 'Grupo de Crecimiento Jóvenes (Simulado)',
-            'estado' => 'Pendiente', // Cualquier estado distinto a Borrador se traduce como "No reportado"
-        ],
-        [
-            'nombre' => 'Grupo de Matrimonios Manantial (Simulado)',
-            'estado' => 'Borrador', // Se traduce como "No finalizado"
-        ],
-    ];
-
-    // Al retornar el mailable directamente desde la ruta, Laravel lo renderiza en el navegador como HTML
-    return new \App\Mail\AlertaReportePendienteMail($user, $gruposPendientes);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE CONFIRMACIÓN DE COMPRA
-Route::get('/test-confirmacion-compra', function () {
-    $actividad = \App\Models\Actividad::first();
-    if (! $actividad) {
-        $actividad = new \App\Models\Actividad([
-            'nombre' => 'Congreso Nacional de Liderazgo (Simulado)',
-        ]);
-    }
-
-    $compra = \App\Models\Compra::first();
-    if (! $compra) {
-        $compra = new \App\Models\Compra;
-        // Seteamos la propiedad directamente para la simulación
-        $compra->nombre_comprador = 'Juan';
-        $compra->apellido_comprador = 'Pérez';
-    }
-
-    // Asegurar que nombre_completo_comprador devuelva algo si es una instancia simulada
-    if (! isset($compra->nombre_completo_comprador) || ! $compra->nombre_completo_comprador) {
-        $compra->nombre_completo_comprador = ($compra->nombre_comprador ?? 'Juan').' '.($compra->apellido_comprador ?? 'Pérez');
-    }
-
-    $pago = \App\Models\Pago::first() ?? new \App\Models\Pago;
-    $inscripcion = \App\Models\Inscripcion::first() ?? new \App\Models\Inscripcion;
-    $matricula = \App\Models\Matricula::first();
-
-    return new \App\Mail\CompraConfirmacionMail($compra, $pago, $inscripcion, $actividad, $matricula);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE CONFIRMACIÓN DE COMPRA DE CURSOS
-Route::get('/test-confirmacion-compra-curso', function () {
-    $carrito = \App\Models\CarritoCursoUser::first();
-    if (! $carrito) {
-        $carrito = new \App\Models\CarritoCursoUser;
-        // Simulamos los items y total del carrito para el renderizado
-        $carrito->items = [
-            [
-                'nombre' => 'Teología Sistémica Avanzada (Simulado)',
-                'precio' => 150000,
-            ],
-            [
-                'nombre' => 'Liderazgo Eficaz en el Siglo XXI (Simulado)',
-                'precio' => 120000,
-            ],
-        ];
-        $carrito->total = 270000;
-    }
-
-    return new \App\Mail\CompraCursoConfirmacionMail($carrito, 'Juan Pérez', '12345678', '3001234567');
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE NOTIFICACIÓN DE CAMBIO DE CORREO
-Route::get('/test-notificacion-codigo', function () {
-    $user = auth()->user() ?? new \App\Models\User([
-        'nombre' => 'Juan Pérez',
-        'email' => 'juan.perez@prueba.com',
-    ]);
-
-    $notification = new \App\Notifications\EnviarCodigoCambioCorreo('485902');
-
-    // toMail() devuelve una instancia de DefaultMail. Laravel la renderizará como HTML en pantalla.
-    return $notification->toMail($user);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE CONFIRMACIÓN DE INSCRIPCIÓN
-Route::get('/test-confirmacion-inscripcion', function () {
-    $actividad = \App\Models\Actividad::first();
-    if (! $actividad) {
-        $actividad = new \App\Models\Actividad([
-            'nombre' => 'Congreso Nacional de Liderazgo (Simulado)',
-            'portada' => 'img/email/peticiones/peticiones.jpg',
-        ]);
-    }
-
-    $inscripcion = \App\Models\Inscripcion::first();
-    if (! $inscripcion) {
-        $inscripcion = new \App\Models\Inscripcion;
-        $inscripcion->id = 1;
-        $inscripcion->compra_id = 99;
-
-        // Simulamos la relacion compra para obtener el nombre de comprador de respaldo
-        $compra = new \App\Models\Compra;
-        $compra->nombre_completo_comprador = 'Juan Pérez';
-        $inscripcion->setRelation('compra', $compra);
-    }
-
-    // Forzamos la relación elementos para simular que hay preguntas pendientes del formulario en el test
-    if (! $actividad->elementos || $actividad->elementos->count() == 0) {
-        $actividad->setRelation('elementos', collect([new \stdClass]));
-    }
-
-    return new \App\Mail\InscripcionConfirmacionMail($inscripcion, $actividad);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE MATERIA FINALIZADA
-Route::get('/test-materia-finalizada', function () {
-    $materiaPeriodo = \App\Models\MateriaPeriodo::first();
-    if (! $materiaPeriodo) {
-        $materiaPeriodo = new \App\Models\MateriaPeriodo;
-
-        $materia = new \App\Models\Materia(['nombre' => 'Introducción a las Sagradas Escrituras (Simulado)']);
-        $periodo = new \App\Models\Periodo(['nombre' => 'Primer Trimestre 2026 (Simulado)']);
-
-        $materiaPeriodo->setRelation('materia', $materia);
-        $materiaPeriodo->setRelation('periodo', $periodo);
-    }
-
-    // Fallbacks si es un registro real sin relaciones sembradas
-    if (! $materiaPeriodo->materia) {
-        $materiaPeriodo->setRelation('materia', new \App\Models\Materia(['nombre' => 'Materia Ficticia']));
-    }
-    if (! $materiaPeriodo->periodo) {
-        $materiaPeriodo->setRelation('periodo', new \App\Models\Periodo(['nombre' => 'Periodo Ficticio']));
-    }
-
-    return new \App\Mail\MateriaFinalizadaMail($materiaPeriodo);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE VERIFICACIÓN DE CUENTA
-Route::get('/test-verificacion-correo', function () {
-    $user = auth()->user() ?? new \App\Models\User([
-        'id' => 999, // ID ficticio para evitar el error de generación de URL en el test
-        'nombre' => 'Juan Pérez',
-        'email' => 'juan.perez@prueba.com',
-    ]);
-
-    $notification = new \App\Notifications\MiVerificacionDeCorreo;
-
-    // toMail() devuelve una instancia de DefaultMail. Laravel la renderizará como HTML en pantalla.
-    return $notification->toMail($user);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE CITAS DE CONSEJERÍA
-Route::get('/test-notificacion-cita', function () {
-    $cita = \App\Models\CitaConsejeria::first();
-    if (! $cita) {
-        $cita = new \App\Models\CitaConsejeria;
-        $cita->fecha_hora_inicio = now()->addDays(2)->setTime(10, 0);
-        $cita->medio = 2; // virtual
-        $cita->enlace_virtual = 'https://meet.google.com/abc-defg-hij';
-        $cita->notas_paciente = 'Necesito consejería familiar para mejorar la comunicación en mi hogar.';
-
-        $paciente = new \App\Models\User(['nombre' => 'Juan Pérez', 'email' => 'juan.perez@prueba.com']);
-        $cita->setRelation('user', $paciente);
-
-        $consejeroUser = new \App\Models\User(['nombre' => 'Andrés Londoño']);
-        $consejero = new \App\Models\Consejero;
-        $consejero->setRelation('usuario', $consejeroUser);
-        $cita->setRelation('consejero', $consejero);
-
-        $tipo = new \App\Models\TipoConsejeria(['nombre' => 'Familiar']);
-        $cita->setRelation('tipoConsejeria', $tipo);
-    }
-
-    // Fallbacks si es un registro real sin relaciones sembradas
-    if (! $cita->user) {
-        $cita->setRelation('user', new \App\Models\User(['nombre' => 'Paciente Ficticio', 'email' => 'paciente@prueba.com']));
-    }
-    if (! $cita->consejero || ! $cita->consejero->usuario) {
-        $consejeroUser = new \App\Models\User(['nombre' => 'Consejero Ficticio']);
-        $consejero = new \App\Models\Consejero;
-        $consejero->setRelation('usuario', $consejeroUser);
-        $cita->setRelation('consejero', $consejero);
-    }
-    if (! $cita->tipoConsejeria) {
-        $cita->setRelation('tipoConsejeria', new \App\Models\TipoConsejeria(['nombre' => 'General']));
-    }
-    if (! $cita->fecha_hora_inicio) {
-        $cita->fecha_hora_inicio = now()->addDays(2);
-    }
-
-    $icsContenido = "BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR";
-
-    return new \App\Mail\NotificacionCitaConsejero($cita, $icsContenido, false);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE CONFIRMACIÓN DE CITA DEL PACIENTE
-Route::get('/test-confirmacion-cita-paciente', function () {
-    $cita = \App\Models\CitaConsejeria::first();
-    if (! $cita) {
-        $cita = new \App\Models\CitaConsejeria;
-        $cita->fecha_hora_inicio = now()->addDays(2)->setTime(10, 0);
-        $cita->medio = 2; // virtual
-        $cita->enlace_virtual = 'https://meet.google.com/abc-defg-hij';
-        $cita->notas_paciente = 'Necesito consejería familiar para mejorar la comunicación en mi hogar.';
-
-        $paciente = new \App\Models\User(['nombre' => 'Juan Pérez', 'email' => 'juan.perez@prueba.com']);
-        $cita->setRelation('user', $paciente);
-
-        $consejeroUser = new \App\Models\User(['nombre' => 'Andrés Londoño']);
-        $consejero = new \App\Models\Consejero;
-        $consejero->setRelation('usuario', $consejeroUser);
-        $cita->setRelation('consejero', $consejero);
-
-        $tipo = new \App\Models\TipoConsejeria(['nombre' => 'Familiar']);
-        $cita->setRelation('tipoConsejeria', $tipo);
-    }
-
-    // Fallbacks si es un registro real sin relaciones sembradas
-    if (! $cita->user) {
-        $cita->setRelation('user', new \App\Models\User(['nombre' => 'Paciente Ficticio', 'email' => 'paciente@prueba.com']));
-    }
-    if (! $cita->consejero || ! $cita->consejero->usuario) {
-        $consejeroUser = new \App\Models\User(['nombre' => 'Consejero Ficticio']);
-        $consejero = new \App\Models\Consejero;
-        $consejero->setRelation('usuario', $consejeroUser);
-        $cita->setRelation('consejero', $consejero);
-    }
-    if (! $cita->tipoConsejeria) {
-        $cita->setRelation('tipoConsejeria', new \App\Models\TipoConsejeria(['nombre' => 'General']));
-    }
-    if (! $cita->fecha_hora_inicio) {
-        $cita->fecha_hora_inicio = now()->addDays(2);
-    }
-
-    $icsContenido = "BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR";
-
-    return new \App\Mail\NotificacionCitaPaciente($cita, $icsContenido, false);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE REACTIVACIÓN DE CUENTA
-Route::get('/test-reactivacion-cuenta', function () {
-    $user = auth()->user() ?? new \App\Models\User([
-        'nombre' => 'Juan Pérez',
-        'email' => 'juan.perez@prueba.com',
-    ]);
-
-    $notification = new \App\Notifications\NotificacionReactivacionCuenta('https://redil.cloud/reactivacion/firma-temporal-de-prueba');
-
-    // toMail() devuelve una instancia de DefaultMail. Laravel la renderizará como HTML en pantalla.
-    return $notification->toMail($user);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE PERIODO FINALIZADO
-Route::get('/test-periodo-finalizado', function () {
-    $periodo = \App\Models\Periodo::first();
-    if (! $periodo) {
-        $periodo = new \App\Models\Periodo(['nombre' => 'Primer Trimestre 2026 (Simulado)']);
-    }
-
-    return new \App\Mail\PeriodoFinalizadoMail($periodo);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE RECORDATORIO DE FORMULARIO PENDIENTE
-Route::get('/test-recordatorio-formulario', function () {
-    $actividad = \App\Models\Actividad::first();
-    if (! $actividad) {
-        $actividad = new \App\Models\Actividad([
-            'nombre' => 'Encuentro de Crecimiento (Simulado)',
-            'portada' => 'img/email/peticiones/peticiones.jpg',
-        ]);
-    }
-
-    $mailData = new \stdClass;
-    $mailData->subject = 'Recordatorio: Información pendiente para '.$actividad->nombre;
-    $mailData->nombre = 'Juan Pérez';
-    $mailData->mensaje = '<p>Te escribimos para recordarte que aún tienes datos pendientes por completar para tu participación en la actividad <strong>'.$actividad->nombre.'</strong>.</p>'
-        .'<p>Es muy importante que ingreses al enlace de abajo para completar el formulario correspondiente y asegurar que contemos con toda tu información a tiempo.</p>';
-    $mailData->actionUrl = url('/dashboard');
-    $mailData->actionText = 'Completar formulario ahora →';
-
-    return new \App\Mail\RecordatorioFormularioMail($mailData, $actividad);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE TRASLADO APROBADO
-Route::get('/test-traslado-aprobado', function () {
-    $solicitud = \App\Models\TrasladoMatriculaLog::first();
-    if (! $solicitud) {
-        $solicitud = new \App\Models\TrasladoMatriculaLog;
-
-        $user = new \App\Models\User(['nombre' => 'Juan Pérez']);
-        $solicitud->setRelation('user', $user);
-
-        $materia = new \App\Models\Materia(['nombre' => 'Teología Sistémica I (Simulado)']);
-        $materiaPeriodo = new \App\Models\MateriaPeriodo;
-        $materiaPeriodo->setRelation('materia', $materia);
-
-        $horarioMateriaPeriodo = new \App\Models\HorarioMateriaPeriodo;
-        $horarioMateriaPeriodo->setRelation('materiaPeriodo', $materiaPeriodo);
-
-        $matricula = new \App\Models\Matricula;
-        $matricula->setRelation('horarioMateriaPeriodo', $horarioMateriaPeriodo);
-        $solicitud->setRelation('matricula', $matricula);
-
-        $sede = new \App\Models\Sede(['nombre' => 'Sede Principal (Simulado)']);
-        $aula = new \App\Models\Aula;
-        $aula->setRelation('sede', $sede);
-
-        $horarioBase = new \App\Models\HorarioBase([
-            'dia_semana' => 'Sábado',
-            'hora_inicio' => '08:00:00',
-        ]);
-        $horarioBase->setRelation('aula', $aula);
-
-        $horarioDestino = new \App\Models\HorarioMateriaPeriodo;
-        $horarioDestino->setRelation('horarioBase', $horarioBase);
-        $solicitud->setRelation('horarioDestino', $horarioDestino);
-    }
-
-    // Fallbacks si es un registro real sin relaciones sembradas
-    if (! $solicitud->user) {
-        $solicitud->setRelation('user', new \App\Models\User(['nombre' => 'Usuario Ficticio']));
-    }
-    if (! $solicitud->matricula || ! $solicitud->matricula->horarioMateriaPeriodo || ! $solicitud->matricula->horarioMateriaPeriodo->materiaPeriodo || ! $solicitud->matricula->horarioMateriaPeriodo->materiaPeriodo->materia) {
-        $materia = new \App\Models\Materia(['nombre' => 'Materia Ficticia']);
-        $materiaPeriodo = new \App\Models\MateriaPeriodo;
-        $materiaPeriodo->setRelation('materia', $materia);
-        $horarioMateriaPeriodo = new \App\Models\HorarioMateriaPeriodo;
-        $horarioMateriaPeriodo->setRelation('materiaPeriodo', $materiaPeriodo);
-        $matricula = $solicitud->matricula ?? new \App\Models\Matricula;
-        $matricula->setRelation('horarioMateriaPeriodo', $horarioMateriaPeriodo);
-        $solicitud->setRelation('matricula', $matricula);
-    }
-    if (! $solicitud->horarioDestino || ! $solicitud->horarioDestino->horarioBase || ! $solicitud->horarioDestino->horarioBase->aula || ! $solicitud->horarioDestino->horarioBase->aula->sede) {
-        $sede = new \App\Models\Sede(['nombre' => 'Sede Ficticia']);
-        $aula = new \App\Models\Aula;
-        $aula->setRelation('sede', $sede);
-        $horarioBase = new \App\Models\HorarioBase([
-            'dia_semana' => 'Sábado',
-            'hora_inicio' => '08:00:00',
-        ]);
-        $horarioBase->setRelation('aula', $aula);
-        $horarioDestino = new \App\Models\HorarioMateriaPeriodo;
-        $horarioDestino->setRelation('horarioBase', $horarioBase);
-        $solicitud->setRelation('horarioDestino', $horarioDestino);
-    }
-
-    return new \App\Mail\TrasladoAprobado($solicitud);
-});
-
-// RUTA TEMPORAL PARA PROBAR EL CORREO DE TRASLADO RECHAZADO
-Route::get('/test-traslado-rechazado', function () {
-    $solicitud = \App\Models\TrasladoMatriculaLog::first();
-    if (! $solicitud) {
-        $solicitud = new \App\Models\TrasladoMatriculaLog;
-        $solicitud->motivo_rechazo = 'No contamos con cupos disponibles en el aula seleccionada para el horario solicitado de los sábados.';
-
-        $user = new \App\Models\User(['nombre' => 'Juan Pérez']);
-        $solicitud->setRelation('user', $user);
-
-        $materia = new \App\Models\Materia(['nombre' => 'Teología Sistémica I (Simulado)']);
-        $materiaPeriodo = new \App\Models\MateriaPeriodo;
-        $materiaPeriodo->setRelation('materia', $materia);
-
-        $horarioMateriaPeriodo = new \App\Models\HorarioMateriaPeriodo;
-        $horarioMateriaPeriodo->setRelation('materiaPeriodo', $materiaPeriodo);
-
-        $matricula = new \App\Models\Matricula;
-        $matricula->setRelation('horarioMateriaPeriodo', $horarioMateriaPeriodo);
-        $solicitud->setRelation('matricula', $matricula);
-    }
-
-    // Fallbacks si es un registro real sin relaciones sembradas
-    if (! $solicitud->user) {
-        $solicitud->setRelation('user', new \App\Models\User(['nombre' => 'Usuario Ficticio']));
-    }
-    if (! $solicitud->matricula || ! $solicitud->matricula->horarioMateriaPeriodo || ! $solicitud->matricula->horarioMateriaPeriodo->materiaPeriodo || ! $solicitud->matricula->horarioMateriaPeriodo->materiaPeriodo->materia) {
-        $materia = new \App\Models\Materia(['nombre' => 'Materia Ficticia']);
-        $materiaPeriodo = new \App\Models\MateriaPeriodo;
-        $materiaPeriodo->setRelation('materia', $materia);
-        $horarioMateriaPeriodo = new \App\Models\HorarioMateriaPeriodo;
-        $horarioMateriaPeriodo->setRelation('materiaPeriodo', $materiaPeriodo);
-        $matricula = $solicitud->matricula ?? new \App\Models\Matricula;
-        $matricula->setRelation('horarioMateriaPeriodo', $horarioMateriaPeriodo);
-        $solicitud->setRelation('matricula', $matricula);
-    }
-    if (! $solicitud->motivo_rechazo) {
-        $solicitud->motivo_rechazo = 'No contamos con cupos disponibles para la videollamada virtual de este grupo.';
-    }
-
-    return new \App\Mail\TrasladoRechazado($solicitud);
 });
 
 Route::get('/dashboard', function () {
@@ -649,16 +237,6 @@ Route::get('/inscripcion/{inscripcion}/ticket', [CarritoController::class, 'desc
 // Novedades públicas generales
 Route::get('/novedades/registrar', [NovedadActividadController::class, 'crearGeneral'])->name('novedades.publica.crear');
 Route::post('/novedades/registrar', [NovedadActividadController::class, 'storeGeneral'])->middleware('throttle:15,1')->name('novedades.publica.store');
-
-Route::get('/preview-email', function () {
-    $user = App\Models\User::first() ?? new App\Models\User(['email' => 'ejemplo@correo.com', 'name' => 'Usuario de Prueba']);
-
-    // Pasa datos de ejemplo a tu notificación
-    $nombreEjemplo = $user->name;
-    $idEjemplo = 'PREVIEW-999';
-
-    return (new App\Notifications\MiVerificacionDeCorreo)->toMail($user);
-});
 
 // / checkout rutas publicas
 Route::get('/carrito/{actividad}/carrito', [CarritoController::class, 'carrito'])->name('carrito.carrito');
@@ -853,6 +431,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/usuario/cambiar-correo', [UserController::class, 'cambiarCorreoForm'])->name('usuario.cambiarCorreo');
     Route::post('/usuario/solicitar-codigo-correo', [UserController::class, 'solicitarCodigoCorreo'])->name('usuario.solicitarCodigoCorreo');
     Route::post('/usuario/verificar-cambio-correo', [UserController::class, 'verificarCambioCorreo'])->name('usuario.verificarCambioCorreo');
+
+    // Cambio de Contraseña Propia (Modal Global)
+    Route::post('/usuario/cambiar-mi-contrasena', [UserController::class, 'cambiarMiContrasena'])->name('usuario.cambiarMiContrasena');
+
+    // Autobaja de Cuenta (Modal Global)
+    Route::post('/usuario/darme-de-baja', [UserController::class, 'darmeDeBaja'])->name('usuario.darmeDeBaja');
 
     Route::middleware('verificarUsuario')->group(function () {
         Route::get('/usuario/{usuario}/perfil', [UserController::class, 'perfil'])->name('usuario.perfil')->withTrashed();
@@ -1315,19 +899,27 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::delete('/maestros/{maestro}/horarios-asignados/{horarioMateriaPeriodo}', [MaestroController::class, 'eliminarHorarioAsignado'])->name('maestros.eliminarHorarioAsignado'); // Usando Route Model Binding para ambos
 
-    // / rueda de la vida
-    Route::get('/rueda-vida/nueva', [RuedaDeLaVidaController::class, 'nueva'])->name('ruedaDeLaVida.nueva');
-    Route::get('/rueda-vida/gestor', [RuedaDeLaVidaController::class, 'gestor'])->name('ruedaDeLaVida.gestor');
-    Route::get('/rueda-vida/gestionar', [RuedaDeLaVidaController::class, 'gestionar'])->name('ruedaDeLaVida.gestionar');
-    Route::get('/rueda-vida/historial', [RuedaDeLaVidaController::class, 'historial'])->name('ruedaDeLaVida.historial');
-    Route::get('/rueda-vida/bienvenida', [RuedaDeLaVidaController::class, 'bienvenida'])->name('ruedaDeLaVida.bienvenida');
-    Route::get('/rueda-vida/finalizada', [RuedaDeLaVidaController::class, 'finalizada'])->name('ruedaDeLaVida.finalizada');
-    Route::get('/rueda-vida/{rueda}/resumen', [RuedaDeLaVidaController::class, 'resumen'])->name('ruedaDeLaVida.resumen');
-    Route::patch('/rueda-vida/crear', [RuedaDeLaVidaController::class, 'crear'])->name('ruedaDeLaVida.crear');
-    Route::get('/rueda-vida/meta/{meta}/avances', [RuedaDeLaVidaController::class, 'avancesHabitos'])->name('ruedaDeLaVida.avancesHabitos');
-    Route::post('/rueda-vida/meta/{meta}/avance', [RuedaDeLaVidaController::class, 'guardarAvanceHabitos'])->name('ruedaDeLaVida.guardarAvanceHabitos');
-    Route::get('/rueda-vida/habito/{habito}/avances', [RuedaDeLaVidaController::class, 'avancesHabito'])->name('ruedaDeLaVida.avancesHabito');
-    Route::post('/rueda-vida/habito/{habito}/avance', [RuedaDeLaVidaController::class, 'guardarAvanceHabito'])->name('ruedaDeLaVida.guardarAvanceHabito');
+    Route::get('/rueda-vida/gestionar', [RuedaDeLaVidaController::class, 'gestionar'])
+        ->can('rueda-vida.administrar')->name('ruedaDeLaVida.gestionar');
+
+    Route::middleware('can:rueda-vida.usar')->group(function () {
+        Route::get('/rueda-vida/nueva', [RuedaDeLaVidaController::class, 'nueva'])->name('ruedaDeLaVida.nueva');
+        Route::get('/rueda-vida/gestor', [RuedaDeLaVidaController::class, 'gestor'])->name('ruedaDeLaVida.gestor');
+        Route::get('/rueda-vida/historial', [RuedaDeLaVidaController::class, 'historial'])->name('ruedaDeLaVida.historial');
+        Route::get('/rueda-vida/bienvenida', [RuedaDeLaVidaController::class, 'bienvenida'])->name('ruedaDeLaVida.bienvenida');
+        Route::get('/rueda-vida/finalizada', [RuedaDeLaVidaController::class, 'finalizada'])->name('ruedaDeLaVida.finalizada');
+        Route::get('/rueda-vida/{rueda}/resumen', [RuedaDeLaVidaController::class, 'resumen'])
+            ->can('rueda-vida.registro-propio', 'rueda')->name('ruedaDeLaVida.resumen');
+        Route::patch('/rueda-vida/crear', [RuedaDeLaVidaController::class, 'crear'])->name('ruedaDeLaVida.crear');
+        Route::get('/rueda-vida/meta/{meta}/avances', [RuedaDeLaVidaController::class, 'avancesHabitos'])
+            ->can('rueda-vida.registro-propio', 'meta')->name('ruedaDeLaVida.avancesHabitos');
+        Route::post('/rueda-vida/meta/{meta}/avance', [RuedaDeLaVidaController::class, 'guardarAvanceHabitos'])
+            ->can('rueda-vida.registro-propio', 'meta')->name('ruedaDeLaVida.guardarAvanceHabitos');
+        Route::get('/rueda-vida/habito/{habito}/avances', [RuedaDeLaVidaController::class, 'avancesHabito'])
+            ->can('rueda-vida.registro-propio', 'habito')->name('ruedaDeLaVida.avancesHabito');
+        Route::post('/rueda-vida/habito/{habito}/avance', [RuedaDeLaVidaController::class, 'guardarAvanceHabito'])
+            ->can('rueda-vida.registro-propio', 'habito')->name('ruedaDeLaVida.guardarAvanceHabito');
+    });
 
     // Consejerias o Calendario de citas
 
@@ -1441,6 +1033,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Dashboard de Configuración
     Route::get('/configuracion', [ConfiguracionController::class, 'index'])->name('configuracion.index');
+    Route::get('/configuracion/menu-principal', [ConfiguracionController::class, 'menuPrincipal'])->name('configuracion.menu-principal');
+    Route::get('/configuracion/rueda-de-la-vida', [RuedaDeLaVidaController::class, 'gestionar'])
+        ->can('rueda-vida.administrar')->name('configuracion.rueda-de-la-vida');
 
     Route::prefix('configuracion/instagram')->name('instagram.')->group(function (): void {
         Route::get('/', [\App\Http\Controllers\InstagramController::class, 'index'])->name('index');
@@ -1546,7 +1141,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/consolidacion/dashboard', [ConsolidacionController::class, 'dashboard'])->name('consolidacion.dashboard');
     Route::get('/consolidacion/dashboard/exportar', [ConsolidacionController::class, 'exportarDashboard'])->name('consolidacion.dashboard.exportar');
     Route::get('/consolidacion/dashboard/detalle-kpi', [ConsolidacionController::class, 'detalleKpiDashboard'])->name('consolidacion.dashboard.detalle-kpi');
-    Route::get('/consolidacion/dashboard/detalle-kpi/exportar', [ConsolidacionController::class, 'exportarDetalleKpiDashboard'])->name('consolidacion.dashboard.detalle-kpi.exportar');
+    Route::match(['get', 'post'], '/consolidacion/dashboard/detalle-kpi/exportar', [ConsolidacionController::class, 'exportarDetalleKpiDashboard'])->name('consolidacion.dashboard.detalle-kpi.exportar');
     Route::get('/consolidacion/reporte-desempeño', [ConsolidacionController::class, 'reporteDesempeño'])->name('consolidacion.reporteDesempeño');
     Route::get('/consolidacion/bloques', [ConsolidacionController::class, 'bloques'])->name('consolidacion.bloques');
     Route::get('/consolidacion/detalle-kpi', [ConsolidacionController::class, 'detalleKpi'])->name('consolidacion.detalle-kpi');
@@ -1692,6 +1287,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // --- Acciones del Dashboard (Configuración "¿Qué deseas hacer hoy?") ---
     Route::get('/configuracion/acciones-dashboard', [AccionDashboardController::class, 'index'])->name('acciones-dashboard.index');
+
+    // --- Mi Tiempo con Dios (Configuración de secciones y campos) ---
+    Route::get('/configuracion/tiempo-con-dios', [ConfiguracionTiempoConDiosController::class, 'index'])->name('tiempo-con-dios.configuracion');
 });
 
 require __DIR__.'/auth.php';

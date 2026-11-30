@@ -15,28 +15,10 @@ class TipoNotificacionSeeder extends Seeder
         $notificaciones = [
             // MODULO: GRUPOS
             [
-                'slug' => 'grupo_creado',
-                'modulo' => 'Grupos',
-                'titulo' => 'Nuevo grupo registrado',
-                'descripcion' => 'Notifica cuando se crea un nuevo grupo en el sistema.',
-                'alcance' => TipoNotificacion::ALCANCE_ESCALA_MINISTERIAL,
-                'activo' => true,
-            ],
-            [
                 'slug' => 'grupo_reporte_creado',
                 'modulo' => 'Grupos',
                 'titulo' => 'Reporte de Grupo Enviado',
                 'descripcion' => 'Notifica cuando un líder envía el reporte semanal de su grupo.',
-                'alcance' => TipoNotificacion::ALCANCE_ESCALA_MINISTERIAL,
-                'activo' => true,
-            ],
-
-            // MODULO: ASISTENTES
-            [
-                'slug' => 'crear_persona',
-                'modulo' => 'Asistentes',
-                'titulo' => 'Nueva Persona Registrada',
-                'descripcion' => 'Notifica cuando un líder registra a una nueva persona en su red o sistema.',
                 'alcance' => TipoNotificacion::ALCANCE_ESCALA_MINISTERIAL,
                 'activo' => true,
             ],
@@ -86,5 +68,10 @@ class TipoNotificacionSeeder extends Seeder
                 $notificacion
             );
         }
+
+        $this->call([
+            AgregarTiposNotificacionesPwaSeeder::class,
+            AgregarNotificacionesCumpleanosSeeder::class,
+        ]);
     }
 }

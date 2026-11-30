@@ -115,50 +115,10 @@ $configData = Helper::appClasses();
             </div>
             <!-- descripcion -->
 
-            <!-- imagen -->
-            <div class="mb-3 col-12 col-md-6">
-              <label for="imagen" class="form-label">Icono</label>
-              <div id="contenedor-input-imagen">
-                <div class="input-group">
-                  <input type="file" id="imagen" name="imagen" class="form-control" accept="image/*">
-                </div>
-                <div class="form-text">El icono se recortará a 100x100 px.</div>
-                <input type="hidden" id="imagen_recortada" name="imagen_recortada" value="{{ old('imagen_recortada') }}">
-                @error('imagen')
-                <div class="text-danger ti-12px mt-2"><i class="ti ti-circle-x"></i> {{ $message }}</div>
-                @enderror
-              </div>
-            </div>
-            <!-- imagen -->
-
-            <!-- portada -->
-            <div class="mb-3 col-12 col-md-6">
-              <label for="portada" class="form-label">Portada</label>
-              <div id="contenedor-input-portada">
-                <div class="input-group">
-                  <input type="file" id="portada" name="portada" class="form-control" accept="image/*">
-                </div>
-                <div class="form-text">La portada se recortará a 1700x400 px.</div>
-                <input type="hidden" id="portada_recortada" name="portada_recortada" value="{{ old('portada_recortada') }}">
-                @error('portada')
-                <div class="text-danger ti-12px mt-2"><i class="ti ti-circle-x"></i> {{ $message }}</div>
-                @enderror
-              </div>
-            </div>
-            <!-- portada -->      
-
-            <!-- geo_icono -->
-            <div class="mb-3 col-12 col-md-3">
-              <label class="form-label">Icono del mapa</label>
-              <input type="text" name="geo_icono" class="form-control" value="{{ old('geo_icono') }}">
-              @error('geo_icono')
-              <div class="text-danger ti-12px mt-2"><i class="ti ti-circle-x"></i> {{ $message }}</div>
-              @enderror
-            </div>
-            <!-- geo_icono -->
+            @include('contenido.paginas.gestionar-tipos-de-grupos.partials.campos-imagenes')
 
             <!-- color -->
-            <div class="mb-3 col-12 col-md-3">
+            <div class="mb-3 col-12 col-md-6">
               <label class="form-label">Color principal</label>
               <input type="color" name="color" id="color" class="form-control form-control-color" value="{{ old('color', '#00A3FF') }}">
               @error('color')
@@ -365,6 +325,8 @@ $configData = Helper::appClasses();
 
     @include('contenido.paginas.gestionar-tipos-de-grupos.seccion-restricciones-roles')
 
+    @include('contenido.paginas.gestionar-tipos-de-grupos.seccion-tipos-usuarios-permitidos')
+
   </div>
 
   <!-- botonera -->
@@ -377,135 +339,6 @@ $configData = Helper::appClasses();
     
 </form>
 
-<div class="modal fade" id="modalRecorte" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header pb-4">
-        <h5 class="modal-title" id="modalRecorteTitle">Recortar imagen</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body p-0">
-         <div class="img-container">
-            <img src="" id="croppingImage" alt="Imagen para recortar">
-        </div>
-      </div>
-      <div class="modal-footer pt-5">
-        <button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Cancelar</button>
-        <button type="button" class="btn btn-outline-primary crop-btn rounded-pill">Recortar</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-    var croppingImage = document.getElementById('croppingImage');
-    var cropBtn = document.querySelector('.crop-btn');
-    var uploadImagen = document.getElementById('imagen');
-    var uploadPortada = document.getElementById('portada');
-    var modalRecorteEl = document.getElementById('modalRecorte');
-    var inputResultadoImagen = document.getElementById('imagen_recortada');
-    var inputResultadoPortada = document.getElementById('portada_recortada');
-    var modalRecorteTitle = document.getElementById('modalRecorteTitle');
-    var cropper = null;
-    var currentTarget = null;
-
-    function handleFileSelect(e, target) {
-        if (e.target.files.length) {
-            var file = e.target.files[0];
-            var fileType = file.type;
-
-            if (fileType === 'image/gif' || fileType === 'image/jpeg' || fileType === 'image/png' || fileType === 'image/webp') {
-                var reader = new FileReader();
-                reader.onload = function(e) {
-                    croppingImage.src = e.target.result;
-                    if(cropper) {
-                        cropper.destroy();
-                        cropper = null;
-                    }
-                    currentTarget = target;
-                    if (target === 'imagen') {
-                        modalRecorteTitle.innerText = 'Recortar Icono (100x100 px)';
-                    } else {
-                        modalRecorteTitle.innerText = 'Recortar Portada (1700x400 px)';
-                    }
-                    var modalRecorte = bootstrap.Modal.getOrCreateInstance(modalRecorteEl);
-                    modalRecorte.show();
-                };
-                reader.readAsDataURL(file);
-            } else {
-                Swal.fire('Error', 'Formato de archivo no soportado', 'error');
-            }
-        }
-    }
-
-    if(uploadImagen) {
-        uploadImagen.addEventListener('change', function(e) {
-            handleFileSelect(e, 'imagen');
-        });
-    }
-
-    if(uploadPortada) {
-        uploadPortada.addEventListener('change', function(e) {
-            handleFileSelect(e, 'portada');
-        });
-    }
-
-    modalRecorteEl.addEventListener('shown.bs.modal', function () {
-        var aspect = currentTarget === 'imagen' ? 1 : 1700 / 400;
-        cropper = new Cropper(croppingImage, {
-            zoomable: false,
-            viewMode: 1,
-            aspectRatio: aspect,
-            autoCropArea: 1,
-            responsive: true,
-            restore: false,
-            checkCrossOrigin: false,
-        });
-    });
-
-    modalRecorteEl.addEventListener('hidden.bs.modal', function () {
-        if(cropper){
-            cropper.destroy();
-            cropper = null;
-        }
-        if(currentTarget === 'imagen' && inputResultadoImagen.value === ""){
-            uploadImagen.value = "";
-        } else if(currentTarget === 'portada' && inputResultadoPortada.value === ""){
-            uploadPortada.value = "";
-        }
-    });
-
-    cropBtn.addEventListener('click', function() {
-        if(!cropper) return;
-        var width = currentTarget === 'imagen' ? 100 : 1700;
-        var height = currentTarget === 'imagen' ? 100 : 400;
-
-        var canvas = cropper.getCroppedCanvas({
-            width: width,
-            height: height,
-        });
-
-        var imgSrc = canvas.toDataURL('image/png');
-
-        if(currentTarget === 'imagen') {
-            inputResultadoImagen.value = imgSrc;
-        } else {
-            inputResultadoPortada.value = imgSrc;
-        }
-
-        Swal.fire({
-            position: 'top-end',
-            icon: 'success',
-            title: 'Imagen recortada',
-            showConfirmButton: false,
-            timer: 1500
-        });
-
-        var modalRecorte = bootstrap.Modal.getInstance(modalRecorteEl);
-        modalRecorte.hide();
-    });
-});
-</script>
+@include('contenido.paginas.gestionar-tipos-de-grupos.partials.cropper-imagenes')
 
 @endsection

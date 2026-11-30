@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\VistaPreviaCorreoController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -70,3 +71,8 @@ Route::name('central.')->group(function () {
         })->name('admin.logout');
     });
 });
+
+if (app()->isLocal()) {
+    Route::get('/{vistaCorreo}', VistaPreviaCorreoController::class)
+        ->whereIn('vistaCorreo', VistaPreviaCorreoController::VISTAS);
+}

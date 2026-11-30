@@ -79,22 +79,16 @@ $configuracion=Configuracion::find(1);
 
   <!-- PWA Service Worker Registration -->
   <script>
-      window.VAPID_PUBLIC_KEY = "{{ config('webpush.vapid.public_key') }}";
-
       if ('serviceWorker' in navigator) {
-          window.addEventListener('load', () => {
-              // Agregamos ?v=5 para forzar al navegador a descargar la nueva versión
-              navigator.serviceWorker.register('/sw.js?v=5')
-                  .then(reg => {
-                      console.log('Service Worker registrado (V5 Final)', reg.scope);
-                      // Forzar comprobación de actualización imediata
-                      reg.update();
-                  })
-                  .catch(err => console.error('Error al registrar Service Worker PWA', err));
-          });
+          window.redilServiceWorkerRegistration = navigator.serviceWorker
+              .register('/sw.js?v=6', { updateViaCache: 'none' })
+              .catch(() => null);
       }
   </script>
-  <script src="{{ asset('assets/js/pwa-push.js') }}"></script>
+  @auth
+      <script>window.VAPID_PUBLIC_KEY = @js(filled(config('webpush.vapid.private_key')) ? config('webpush.vapid.public_key') : null);</script>
+      <script src="{{ asset('assets/js/pwa-push.js') }}?v=8"></script>
+  @endauth
 </body>
 
 </html>

@@ -86,7 +86,7 @@ $configData = Helper::appClasses();
     <!-- /texto -->
 
     <!-- imagen -->
-    <div id="imagen" class="col-lg-6 col-md-6 col-sm-12 d-none d-md-block" style="background-image: url('{{ Storage::exists('img/tiempo-con-dios/banner-bienvenida.png') ? tenant_asset('img/tiempo-con-dios/banner-bienvenida.png') : Storage::disk('global_media')->url('/tiempo-con-dios/banner-bienvenida.png')}}'); background-size: cover;  background-position: center;" >
+    <div id="imagen" class="col-lg-6 col-md-6 col-sm-12 d-none d-md-block" style="background-image: url('{{ $configuracion->imagen_bienvenida_tiempo_con_dios_url }}'); background-size: cover; background-position: center;" >
     </div>
      <!-- /imagen -->
   </div>

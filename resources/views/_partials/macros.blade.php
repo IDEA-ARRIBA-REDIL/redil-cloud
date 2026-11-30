@@ -1,4 +1,5 @@
 @php
+  $configuracion = $configuracion ?? \App\Models\Configuracion::first();
   $usarNegro = $logo_negro ?? false;
   $logoCampo = $usarNegro ? 'logo_app_negro' : 'logo_app';
   $logoDefecto = $usarNegro ? 'logo_principal_negro.png' : 'logo_principal.png';

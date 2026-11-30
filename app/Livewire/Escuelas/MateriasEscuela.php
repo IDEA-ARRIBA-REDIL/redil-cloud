@@ -1,28 +1,37 @@
 <?php
 
-
-
 namespace App\Livewire\Escuelas;
 
-use Livewire\Component;
-use App\Models\Materia;
 use App\Models\Escuela;
+use App\Models\Materia;
+use Livewire\Component;
 
 class MateriasEscuela extends Component
 {
     // Recibimos el id de la escuela y la escuela (si es necesario)
     public $escuelaId;
+
     public $materias = [];
+
+    public string $buscarNombre = '';
 
     // Propiedades para el formulario de creación de materia
     public $nombre;
+
     public $nivel_id; // Puede ser select o input, según tus necesidades
+
     public $habilitar_calificaciones = true;
+
     public $habilitar_asistencias = false;
+
     public $asistencias_minimas;
+
     public $descripcion;
+
     public $habilitar_alerta_inasistencias = false;
+
     public $habilitar_traslado = false;
+
     public $caracter_obligatorio = true;
 
     // Para controlar la apertura del modal (si lo manejas desde Livewire)
@@ -48,10 +57,22 @@ class MateriasEscuela extends Component
         $this->loadMaterias();
     }
 
-    public function loadMaterias()
+    public function loadMaterias(): void
     {
-        // Asumimos que el modelo Escuela tiene la relación "materias"
-        $this->materias = Escuela::find($this->escuelaId)->materias()->get();
+        $this->materias = Escuela::findOrFail($this->escuelaId)->materias()
+            ->filtrarPorNombre($this->buscarNombre)
+            ->orderBy('orden')->orderBy('nombre')->orderBy('id')->get();
+    }
+
+    public function updatedBuscarNombre(): void
+    {
+        $this->loadMaterias();
+    }
+
+    public function limpiarBusqueda(): void
+    {
+        $this->buscarNombre = '';
+        $this->loadMaterias();
     }
 
     // Método para abrir el modal
@@ -74,7 +95,7 @@ class MateriasEscuela extends Component
         $this->reset([
             'nombre', 'nivel_id', 'habilitar_calificaciones', 'habilitar_asistencias',
             'asistencias_minimas', 'descripcion', 'habilitar_alerta_inasistencias',
-            'habilitar_traslado', 'caracter_obligatorio'
+            'habilitar_traslado', 'caracter_obligatorio',
         ]);
         // Reiniciar a los valores por defecto
         $this->habilitar_calificaciones = true;
@@ -113,7 +134,7 @@ class MateriasEscuela extends Component
         $this->dispatch('materia-created', [
             'titulo' => '¡Felicidades!',
             'mensaje' => 'La materia se ha creado exitosamente.',
-            'tipo' => 'success'
+            'tipo' => 'success',
         ]);
     }
 

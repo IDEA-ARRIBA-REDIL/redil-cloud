@@ -8,7 +8,7 @@ node_modules/
 /public
 /storage/*.key
 package-lock.json
-
+/config/custom.php
 .env
 .env.backup
 .env.production
@@ -38,3 +38,6 @@ storage/logs/*.log
 !/bootstrap/cache/.gitignore
 deploy_key
 storage/app/google-calendar/oauth-credentials.json
+
+# Respaldo privado de EC2 y copia local de su base para el ensayo de migraciones.
+/storage/app/private/deploy-ec2-20261125/

@@ -320,7 +320,6 @@
 @endsection
 
 @section('page-script')
-    {{-- Notificaciones: activar / blocked --}}
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const navbar = document.querySelector('.layout-navbar');
@@ -340,44 +339,6 @@
             handleScroll(); // Ejecutar al cargar para setear estado inicial
         });
 
-        (function() {
-            const esMobil = window.innerWidth < 900;
-            if (!esMobil) return;
-
-            const permisoActual = ('Notification' in window) ? Notification.permission : 'granted';
-
-            if (permisoActual === 'default') {
-                const banner = document.getElementById('banner-notif-permiso');
-                if (banner) banner.style.display = 'block';
-            } else if (permisoActual === 'denied') {
-                const bannerBloqueado = document.getElementById('banner-notif-bloqueado');
-                if (bannerBloqueado) bannerBloqueado.style.display = 'block';
-            }
-        })();
-
-        async function pedirPermisoNotificaciones() {
-            if (!('Notification' in window)) return;
-            await Notification.requestPermission();
-            cerrarBannerNotif();
-        }
-
-        function cerrarBannerNotif() {
-            const banner = document.getElementById('banner-notif-permiso');
-            if (banner) {
-                banner.style.transition = 'opacity 0.3s ease';
-                banner.style.opacity = '0';
-                setTimeout(() => banner.style.display = 'none', 300);
-            }
-        }
-
-        function cerrarBannerBloqueado() {
-            const banner = document.getElementById('banner-notif-bloqueado');
-            if (banner) {
-                banner.style.transition = 'opacity 0.3s ease';
-                banner.style.opacity = '0';
-                setTimeout(() => banner.style.display = 'none', 300);
-            }
-        }
     </script>
 
     <script type="module">
@@ -495,6 +456,23 @@
             });
         </script>
     @endif
+
+    @if (session('contrasena_cambiada_exitosamente'))
+        <script type="module">
+            $(function() {
+                Swal.fire({
+                    title: '¡Contraseña Actualizada!',
+                    text: 'Tu contraseña ha sido actualizada correctamente.',
+                    icon: 'success',
+                    confirmButtonText: 'Entendido',
+                    customClass: {
+                        confirmButton: 'btn btn-primary rounded-pill'
+                    },
+                    buttonsStyling: false
+                });
+            });
+        </script>
+    @endif
 @endsection
 
 
@@ -549,7 +527,7 @@
         <div id="row-contenido-general" class="row ajuste">
 
             {{--  habilitar notificaciones (solo móvil, solo si no están activas) --}}
-            <div id="banner-notif-permiso" class="col-12 my-2 " style="display:none;">
+            <div data-push-panel data-push-mobile hidden class="col-12 my-2">
                 <div
                     style="
                     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -565,8 +543,9 @@
                         <p style="margin:0;color:white;font-weight:700;font-size:14px;">Activa las notificaciones</p>
                         <p style="margin:0;color:rgba(255,255,255,0.8);font-size:12px;">Recibe avisos importantes en tiempo
                             real.</p>
+                        <p data-push-status hidden role="status" class="small text-white mb-0 mt-1"></p>
                     </div>
-                    <button onclick="pedirPermisoNotificaciones()"
+                    <button type="button" data-push-activate
                         style="
                         background: white;
                         color: #667eea;
@@ -579,7 +558,7 @@
                         white-space: nowrap;
                         flex-shrink: 0;
                     ">Activar</button>
-                    <button onclick="cerrarBannerNotif()"
+                    <button type="button" data-push-dismiss aria-label="Cerrar aviso"
                         style="
                         background: transparent;
                         border: none;
@@ -593,7 +572,7 @@
             </div>
 
             {{-- notificaciones bloqueadas (denied) --}}
-            <div id="banner-notif-bloqueado" class="col-12 mb-2" style="display:none;">
+            <div data-push-blocked hidden class="col-12 mb-2">
                 <div
                     style="
                     background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
@@ -607,15 +586,14 @@
                     <span style="font-size:28px;flex-shrink:0;margin-top:2px;">🔕</span>
                     <div style="flex:1;">
                         <p style="margin:0 0 3px;color:white;font-weight:700;font-size:14px;">Notificaciones bloqueadas</p>
-                        <p style="margin:0 0 8px;color:rgba(255,255,255,0.9);font-size:12px;line-height:1.5;">Para
-                            recibirlas, ve a la <strong>configuración de tu navegador</strong>, busca los permisos de este
-                            sitio y cambia las notificaciones a <strong>Permitir</strong>.</p>
+                        <p style="margin:0 0 8px;color:rgba(255,255,255,0.9);font-size:12px;line-height:1.5;">
+                            Habilita las notificaciones para este sitio o aplicación en los ajustes del dispositivo.</p>
                         <p style="margin:0;color:rgba(255,255,255,0.75);font-size:11px;">
                             📱 Android: Menú → Configuración → Configuración del sitio → Notificaciones<br>
-                            🍏 iOS: Configuración → Safari → Notificaciones
+                            🍏 iOS: Ajustes → Notificaciones → la app de tu iglesia
                         </p>
                     </div>
-                    <button onclick="cerrarBannerBloqueado()"
+                    <button type="button" data-push-dismiss aria-label="Cerrar aviso"
                         style="
                         background: transparent;
                         border: none;

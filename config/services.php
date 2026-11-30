@@ -53,4 +53,9 @@ return [
         'whatsapp_default_message' => env('LANDING_WHATSAPP_MESSAGE', 'Hola, quiero agendar una videollamada para conocer todas las ventajas de REDIL Cloud para mi iglesia.'),
     ],
 
+    'locationiq' => [
+        'key' => env('LOCATIONIQ_API_KEY'),
+        'base_url' => env('LOCATIONIQ_BASE_URL', 'https://us1.locationiq.com/v1'),
+    ],
+
 ];

@@ -24,19 +24,16 @@ class SeccionRv extends Model
 
     public function campos(): HasMany
     {
-        return $this->hasMany(CampoSeccionRv::class, 'seccion_rv_id')->orderBy('orden', 'asc');
+        return $this->hasMany(CampoSeccionRv::class, 'seccion_rv_id')->orderBy('orden')->orderBy('id');
+    }
+
+    public function maximoCalificacion(): int
+    {
+        return min(10, max(0, (int) ($this->max ?? 10)));
     }
 
     public function metas(): HasMany
     {
         return $this->hasMany(Metas::class);
-    }
-
-    public function promedio($ruedaVidaId)
-    {
-        $promedio = $this->campos()->leftJoin('campo_rueda_de_la_vida', 'campos_seccion_rv.id', '=', 'campo_rueda_de_la_vida.campos_seccion_rv_id')
-            ->where('campo_rueda_de_la_vida.rueda_de_la_vida_id', $ruedaVidaId)->avg('campo_rueda_de_la_vida.valor');
-
-        return $promedio;
     }
 }

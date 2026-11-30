@@ -2460,6 +2460,11 @@ class ConsolidacionController extends Controller
                 'sede',
                 'tipoUsuario',
                 'tipoVinculacion',
+                'tipoIdentificacion',
+                'estadoCivil',
+                'pais',
+                'municipio.pais',
+                'localidad.municipio.pais',
                 'reportesBajaAlta' => fn ($q) => $q->with(['tipo', 'autor'])->orderByDesc('id'),
             ])
             ->tap($filtroEdadConsolidacionCallback);
@@ -2590,6 +2595,45 @@ class ConsolidacionController extends Controller
         // Obtener todos los registros sin paginación para exportar
         $usuarios = $datos['query']->get();
 
+        $camposUsuario = $request->input('campos_usuario', []);
+        $tareasIds = $request->input('tareas_consolidacion', []);
+
+        $tareasSeleccionadas = ! empty($tareasIds)
+            ? TareaConsolidacion::whereIn('id', $tareasIds)->orderBy('orden')->get()
+            : collect();
+
+        $bitacorasTareasPorUsuario = [];
+        if ($tareasSeleccionadas->isNotEmpty() && $usuarios->isNotEmpty()) {
+            $bitacoras = BitacoraTareaConsolidacion::query()
+                ->whereIn('user_id', $usuarios->pluck('id'))
+                ->whereBetween('created_at', [$datos['inicio'], $datos['fin']])
+                ->whereHas('tareaConsolidacionUsuario', function ($q) use ($tareasIds) {
+                    $q->whereIn('tarea_consolidacion_id', $tareasIds);
+                })
+                ->with(['estadoTareaConsolidacion', 'tareaConsolidacionUsuario:id,tarea_consolidacion_id'])
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get();
+
+            foreach ($bitacoras as $bitacora) {
+                $tareaId = $bitacora->tareaConsolidacionUsuario?->tarea_consolidacion_id;
+                if (! $tareaId) {
+                    continue;
+                }
+
+                $clave = $bitacora->user_id.'_'.$tareaId;
+                if (! isset($bitacorasTareasPorUsuario[$clave])) {
+                    $estadoNombre = $bitacora->estadoTareaConsolidacion?->nombre ?? 'Sin estado';
+                    $fechaTexto = $bitacora->created_at ? $bitacora->created_at->format('Y-m-d') : '';
+                    $bitacorasTareasPorUsuario[$clave] = $fechaTexto !== '' ? "{$estadoNombre} ({$fechaTexto})" : $estadoNombre;
+                }
+            }
+        }
+
+        $datos['camposUsuario'] = is_array($camposUsuario) ? $camposUsuario : [];
+        $datos['tareasSeleccionadas'] = $tareasSeleccionadas;
+        $datos['bitacorasTareasPorUsuario'] = $bitacorasTareasPorUsuario;
+
         return Excel::download(
             new DetalleConsolidacionKpiDashboardExport($usuarios, $datos),
             'detalle_kpi_dashboard_consolidacion.xlsx'
@@ -2601,6 +2645,8 @@ class ConsolidacionController extends Controller
         $datos = $this->getDatosDetalleKpiDashboard($request);
 
         $usuarios = $datos['query']->paginate(25)->withQueryString();
+        $tareasConsolidacion = TareaConsolidacion::orderBy('orden')->get();
+        $camposUsuarioExport = DetalleConsolidacionKpiDashboardExport::camposUsuarioDisponibles();
 
         return view('contenido.paginas.consolidacion.detalle-kpi-dashboard', [
             'usuarios' => $usuarios,
@@ -2612,6 +2658,8 @@ class ConsolidacionController extends Controller
             'rangoFechas' => $datos['rangoFechas'],
             'inicio' => $datos['inicio'],
             'fin' => $datos['fin'],
+            'tareasConsolidacion' => $tareasConsolidacion,
+            'camposUsuarioExport' => $camposUsuarioExport,
         ]);
     }
 
@@ -2735,6 +2783,11 @@ class ConsolidacionController extends Controller
                 'sede',
                 'tipoUsuario',
                 'tipoVinculacion',
+                'tipoIdentificacion',
+                'estadoCivil',
+                'pais',
+                'municipio.pais',
+                'localidad.municipio.pais',
                 'reportesBajaAlta' => fn ($q) => $q->with(['tipo', 'autor'])->orderByDesc('id'),
             ])
             ->tap($filtroEdadConsolidacionCallback)

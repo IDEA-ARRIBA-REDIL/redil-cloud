@@ -30,6 +30,7 @@ use Carbon\Carbon;
     overflow-x: hidden;
   }
 </style>
+@endsection
 
 @section('page-style')
 @vite([
@@ -80,7 +81,7 @@ use Carbon\Carbon;
 
   <div class="pt-5 px-3 px-sm-7 mt-10">
     <div class="col-12 d-flex flex-wrap justify-content-between align-items-center col-sm-8 offset-sm-2 col-lg-8 offset-lg-2 mb-7 gap-2">
-      <a href="/rueda-vida/nueva">
+      <a href="{{ route('ruedaDeLaVida.nueva') }}">
       <button style="border: solid 1px #CFD1D3 !important" type="button" class="btn btn-sm border py-2 border-2 rounded-3 shadow-sm box-waves-effect">
         <img style="width:50px" src="{{ Storage::disk('global_media')->url('rueda-de-la-vida.png') }}" class="p-0"> <h6 style="color:#333" class="mb-0 p-2 fw-semibold d-inline-block">  Realizar {{$configuracionRv->nombre_general}}</h6>
         <i class="ms-3 ti ti-chevron-right"></i>
@@ -99,7 +100,7 @@ use Carbon\Carbon;
           <p style="text-transform: capitalize; color:#333;" class="mb-0"> {{$rueda->fecha}}</p>
         </div>
         <div class="col-lg-6 col-md-4 text-center col-12 mb-2 mb-md-0">
-          <h6 class="fw-semibold mb-0 @if($rueda->promedio_general >= $configuracionRv->promedio_general)text-success @else texto-danger @endif"> {{$configuracionRv->label_promedio_general}} : {{$rueda->promedio_general}} </h6>
+          <h6 class="fw-semibold mb-0 @if($rueda->promedio_general >= ($rueda->catalogo_evaluado['promedio_minimo'] ?? $configuracionRv->promedio_general ?? 6))text-success @else texto-danger @endif"> {{ $rueda->catalogo_evaluado['etiqueta_promedio'] ?? $configuracionRv->label_promedio_general }} : {{$rueda->promedio_general}} </h6>
         </div>
         <div class="col-lg-3 col-md-4 col-12 text-center mb-3 text-md-end">
           <a class="fw-semibold" style="text-decoration: underline;color:#1977E5;" href="{{route('ruedaDeLaVida.resumen', $rueda->id)}}"> ver mis metas </a>

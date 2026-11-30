@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\Helpers;
+use App\Policies\RuedaDeLaVidaPolicy;
 use App\Services\BrandingEntitlementService;
+use App\Services\MenuPrincipal;
+use App\Services\PermisosCuentaInicial;
 use Illuminate\View\View;
 
 class ConfiguracionController extends Controller
@@ -16,6 +19,13 @@ class ConfiguracionController extends Controller
         );
 
         return view('contenido.paginas.configuracion.personalizacion-login');
+    }
+
+    public function menuPrincipal(): View
+    {
+        PermisosCuentaInicial::autorizar(auth()->user(), MenuPrincipal::PERMISO);
+
+        return view('contenido.paginas.configuracion.menu-principal');
     }
 
     /**
@@ -94,12 +104,12 @@ class ConfiguracionController extends Controller
                 'keywords' => 'pasos crecimiento discipulado procesos etapas ruta espiritual requisitos niveles',
             ],
             [
-                'title' => 'Rueda de la vida',
-                'route' => 'ruedaDeLaVida.gestionar',
+                'title' => 'Rueda de la Vida',
+                'route' => 'configuracion.rueda-de-la-vida',
                 'icon' => 'ti-circle-dashed-check',
                 'color' => 'bg-label-secondary',
-                'permission' => 'rueda_de_la_vida.item_rueda_de_la_vida',
-                'keywords' => 'rueda de la vida diagnostico evaluacion areas dimensiones espiritual personal metas balance',
+                'permission' => RuedaDeLaVidaPolicy::PERMISO_ADMINISTRAR,
+                'keywords' => 'rueda de la vida administrar areas secciones campos preguntas habitos diagnostico evaluacion metas',
             ],
             [
                 'title' => 'Tipos de grupos',
@@ -309,10 +319,34 @@ class ConfiguracionController extends Controller
                 'permission' => 'configuraciones.subitem_acciones_dashboard',
                 'keywords' => 'acciones dashboard que deseas hacer hoy enlaces accesos rapidos iconos academia grupos cumpleanos botones inicio',
             ],
+            [
+                'title' => 'Personalización del menú',
+                'route' => 'configuracion.menu-principal',
+                'icon' => 'ti-list-details',
+                'color' => 'bg-label-secondary',
+                'permission' => MenuPrincipal::PERMISO,
+                'keywords' => 'menú menu navegación barra lateral nombres iconos enlaces orden roles donaciones',
+            ],
+            [
+                'title' => 'Mi tiempo con Dios',
+                'route' => 'tiempo-con-dios.configuracion',
+                'icon' => 'ti-pray',
+                'color' => 'bg-label-secondary',
+                'permission' => 'configuraciones.subitem_tiempo_con_dios',
+                'keywords' => 'tiempo con dios devocional secciones campos biblia reproductor pampe oracion configuracion pasos',
+            ],
         ];
 
         // Filtrar items por permisos
-        $filteredItems = array_filter($items, function ($item) use ($entitlementService, $rolActivo) {
+        $filteredItems = array_filter($items, function ($item) use ($entitlementService, $rolActivo, $user) {
+            if ($item['permission'] === RuedaDeLaVidaPolicy::PERMISO_ADMINISTRAR) {
+                return $user->can('rueda-vida.administrar');
+            }
+
+            if ($item['permission'] === MenuPrincipal::PERMISO) {
+                return PermisosCuentaInicial::tiene($user, MenuPrincipal::PERMISO);
+            }
+
             if (! $rolActivo) {
                 return false;
             }

@@ -5,6 +5,7 @@ namespace App\Livewire\Notificaciones;
 use App\Models\Sede;
 use App\Models\TipoNotificacion;
 use App\Models\TipoUsuario;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -22,6 +23,7 @@ class AdminTiposNotificaciones extends Component
     public bool $readyToLoad = false;
 
     // Formulario compartido crear/editar
+    #[Locked]
     public ?int $editandoId = null;
 
     public string $slug = '';
@@ -110,6 +112,16 @@ class AdminTiposNotificaciones extends Component
 
     public function guardar(): void
     {
+        $original = $this->editandoId ? TipoNotificacion::findOrFail($this->editandoId) : null;
+        if ($original && isset(TipoNotificacion::ALCANCES_CUMPLEANOS[$original->slug])) {
+            $this->slug = $original->slug;
+            $this->alcance = [TipoNotificacion::ALCANCES_CUMPLEANOS[$original->slug]];
+        } elseif (isset(TipoNotificacion::ALCANCES_CUMPLEANOS[$this->slug])) {
+            $this->addError('slug', 'Este identificador está reservado para los avisos automáticos de cumpleaños.');
+
+            return;
+        }
+
         $this->validate();
 
         TipoNotificacion::updateOrCreate(
@@ -142,7 +154,9 @@ class AdminTiposNotificaciones extends Component
 
     public function eliminar(int $id): void
     {
-        TipoNotificacion::findOrFail($id)->delete();
+        $tipo = TipoNotificacion::findOrFail($id);
+        abort_if(isset(TipoNotificacion::ALCANCES_CUMPLEANOS[$tipo->slug]), 422, 'Este aviso básico se puede desactivar.');
+        $tipo->delete();
         session()->flash('success', 'Tipo de notificación eliminado.');
     }
 

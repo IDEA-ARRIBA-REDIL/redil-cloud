@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\MatriculasActivasEscuelaExport;
+use App\Http\Requests\BuscarMateriasEscuelaRequest;
 use App\Models\Configuracion;
 use App\Models\CorteEscuela; // Importar el modelo CorteEscuela
 use App\Models\Escuela;
@@ -252,14 +253,17 @@ class EscuelaController extends Controller
     /**
      * Muestra las materias asociadas a una escuela
      */
-    public function materias(Escuela $escuela)
+    public function materias(Escuela $escuela, BuscarMateriasEscuelaRequest $request): View
     {
-        $materias = $escuela->materias()->orderBy('orden', 'asc')->orderBy('nombre', 'asc')->get();
+        $buscarNombre = trim($request->validated('buscarNombre') ?? '');
+        $materias = $escuela->materias()->filtrarPorNombre($buscarNombre)
+            ->orderBy('orden')->orderBy('nombre')->orderBy('id')->get();
         $configuracion = Configuracion::find(1);
         $rolActivo = auth()->user()->roles()->where('activo', true)->first();
         $usuario = auth()->user();
 
         return view('contenido.paginas.escuelas.materias-asociadas', [
+            'buscarNombre' => $buscarNombre,
             'escuela' => $escuela,
             'materias' => $materias,
             'usuario' => $usuario,

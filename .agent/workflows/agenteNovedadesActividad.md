@@ -27,15 +27,17 @@ El subsistema de **Novedades de Actividades** captura, centraliza y gestiona las
   - `id`, `nombre`, `descripcion`, `activo`, `timestamps`.
   - Opciones precargadas: prerrequisito de materia, paso de crecimiento, datos de cédula, cupos/sede, pago/inscripción, otro.
 - **`novedades_actividad`**:
-  - `id`, `actividad_id`, `user_id` (nullable), `tipo_novedad_id`.
+  - `id`, `actividad_id` (nullable, FK a `actividades`), `sede_id` (nullable, FK a `sedes`), `user_id` (nullable), `tipo_novedad_id`.
   - `materia_id` (nullable, FK a `materias`), `materia_nombre` (nullable).
   - `nombre`, `identificacion`, `telefono`, `email`, `asunto`, `descripcion` (máx 500 caracteres).
   - `estado`: `no_revisado` (default), `iniciado`, `finalizado`.
   - `respuesta` (text, nullable), `respondido_por_id` (FK a `users`, nullable), `fecha_respuesta` (timestamp, nullable).
 
-### 2.2 Permisos de Spatie
-- `actividades.ver_novedades`: Permite el acceso al listado y filtros de novedades en el menú `Actividades > Novedades`.
-- `actividades.gestionar_novedades`: Permite responder novedades (enviando email), cambiar estados y administrar el catálogo de tipos de novedad.
+### 2.2 Permisos de Spatie (Bloque `novedades.`)
+- `novedades.item_novedades`: Permite ver el ítem principal **Novedades** en el menú lateral.
+- `novedades.subitem_gestionar_novedades`: Permite ver el subítem **Gestionar Novedades** en el menú lateral.
+- `novedades.ver_novedades` (y compatibilidad con `actividades.ver_novedades`): Permite el acceso al listado y filtros de novedades.
+- `novedades.gestionar_novedades` (y compatibilidad con `actividades.gestionar_novedades`): Permite responder novedades (enviando email), cambiar estados y administrar el catálogo de tipos de novedad.
 
 ---
 
@@ -48,29 +50,34 @@ El subsistema de **Novedades de Actividades** captura, centraliza y gestiona las
    - Se renderiza el botón **"Registrar novedad"** con `target="_blank"` hacia la ruta `actividades.novedades.crear`.
    - **Regla estricta**: Si el usuario cumple requisitos o ya está inscrito/pagado, el botón **NUNCA** se muestra.
 
-### 3.2 Formulario Público de Novedad
-- **Ruta**: `GET /actividades/{actividad}/novedad` (`actividades.novedades.crear`)
+### 3.2 Formulario Público de Novedad (General y por Actividad)
+- **Rutas**:
+  - **Enlace Público General**: `GET /novedades/registrar` (`novedades.publica.crear`) y `POST /novedades/registrar` (`novedades.publica.store`)
+  - **Enlace desde Actividad**: `GET /actividades/{actividad}/novedad` (`actividades.novedades.crear`) y `POST /actividades/{actividad}/novedad` (`actividades.novedades.store`)
 - **Controlador**: `App\Http\Controllers\NovedadActividadController`
 - **Vista**: `resources/views/contenido/paginas/actividades/novedades/registrar-novedad.blade.php`
 - **Comportamiento**:
-  - Precarga automática de datos de sesión si el usuario está autenticado.
-  - Campo condicional **"Materia o Escuela a la que deseabas matricularte"** solo si `actividad->tipo->tipo_escuelas`.
+  - Precarga automática de datos de sesión (incluyendo `sede_id`) si el usuario está autenticado.
+  - Selección obligatoria de **Sede** (`sede_id`).
+  - Campo condicional **"Materia o Escuela a la que deseabas matricularte"** solo si viene de una actividad y `actividad->tipo->tipo_escuelas`.
   - Contador reactivo `0 / 500 caracteres` en el campo de descripción.
   - Alerta SweetAlert2 de confirmación al guardar con estado `no_revisado`.
 
 ### 3.3 Panel de Gestión Administrativa
-- **Ruta**: `GET /actividades/novedades/gestion` (`actividades.novedades.gestion`)
+- **Ruta**: `GET /novedades/gestionar` (`novedades.gestion`, con alias de compatibilidad `GET /actividades/novedades/gestion` -> `actividades.novedades.gestion`)
+- **Menú**: Opción principal **Novedades > Gestionar Novedades** en `verticalMenu.blade.php`.
 - **Componente**: `App\Livewire\Actividades\GestionNovedades`
 - **Vista**: `resources/views/livewire/actividades/gestion-novedades.blade.php`
 - **Capacidades**:
   - Métricas rápidas y filtrado por pestañas de estado (`No revisado`, `Iniciado`, `Finalizado`).
-  - Filtros avanzados: por actividad, tipo de novedad, fechas y buscador por texto.
+  - Filtros avanzados: por sede, origen/actividad (incluyendo filtro para solo `Novedad General`), tipo de novedad, fechas y buscador por texto.
+  - Acceso directo al **Formulario público** desde la cabecera del panel.
   - **Contestar Novedad**:
     - Modal con historial y textarea de respuesta.
     - Actualiza el estado (`finalizado` o `iniciado`), registra asesor y fecha.
-    - Envía correo electrónico de inmediato vía `Mail::to($novedad->email)->send(new DefaultMail($mailData))` usando el template oficial `resources/views/emails/default-mail.blade.php`.
+    - Envía correo electrónico de inmediato vía `Mail::to($novedad->email)->send(new DefaultMail($mailData))` usando el template oficial `resources/views/emails/default-mail.blade.php` (adaptando el mensaje y botón según sea novedad general o de actividad).
   - **Gestión de Tipos**: Modal para agregar o activar/desactivar opciones de `TipoNovedad`.
-  - **Exportar a Excel**: Descarga `.xlsx` mediante `App\Exports\NovedadesExport`.
+  - **Exportar a Excel**: Descarga `.xlsx` mediante `App\Exports\NovedadesExport` incluyendo Sede y Origen.
 
 ---
 

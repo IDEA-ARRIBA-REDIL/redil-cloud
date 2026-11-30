@@ -199,20 +199,11 @@
         </div>
         <div class="user-profile-header d-flex flex-column flex-md-row text-md-start text-center mb-8 mx-5">
           <div class="flex-shrink-0 mt-n5 mx-md-0 mx-auto">
-            @if($usuario->foto == "default-m.png" || $usuario->foto == "default-f.png")
             <div class="avatar avatar-xxl">
-              <span class="avatar-initial rounded-circle border border-5 border-white bg-info"> {{ $usuario->inicialesNombre() }} </span>
+              <img src="{{ $usuario->foto_url }}" alt="Foto de perfil" class="avatar-initial rounded-circle border border-5 border-white bg-info">
               @if( $usuario->id == auth()->user()->id )
                 <button class="btn btn-sm rounded-pill btn-icon btn-secondary waves-effect waves-light position-absolute bottom-0 end-0 mb-2 mr-2" data-bs-toggle="modal" data-bs-target="#modalFoto"><i class="ti ti-camera"></i></button>
-              @endif
-            </div>
-            @else
-            <div class="avatar avatar-xxl">
-              <img src="{{ $usuario->foto_url }}" alt="{{ $usuario->foto }}" class="avatar-initial rounded-circle border border-5 border-white bg-info">
-              @if( $usuario->id == auth()->user()->id )
-                <button class="btn btn-sm rounded-pill btn-icon btn-secondary waves-effect waves-light position-absolute bottom-0 end-0 mb-2 mr-2" data-bs-toggle="modal" data-bs-target="#modalFoto"><i class="ti ti-camera"></i></button>
-              @endif
-            </div>
+             </div>
              @endif
           </div>
 

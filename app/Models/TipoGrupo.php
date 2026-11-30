@@ -139,4 +139,28 @@ class TipoGrupo extends Model
 
         return tenant_asset('img/tipos-grupos/banners/'.$this->portada);
     }
+
+    /**
+     * Determina si el tipo de grupo tiene un ícono de mapa personalizado asignado.
+     */
+    public function getTieneGeoIconoAttribute(): bool
+    {
+        return ! empty($this->geo_icono) && $this->geo_icono !== 'default.png';
+    }
+
+    /**
+     * Obtiene la URL del ícono del mapa, con fallback al pin global por defecto.
+     */
+    public function getGeoIconoUrlAttribute(): string
+    {
+        if ($this->tiene_geo_icono) {
+            return tenant_asset('img/pines-mapa/'.$this->geo_icono);
+        }
+
+        if ($this->geo_icono === 'default.png' && Storage::disk('public')->exists('img/pines-mapa/default.png')) {
+            return tenant_asset('img/pines-mapa/default.png');
+        }
+
+        return Storage::disk('global_media')->url('pines-mapa/default.png');
+    }
 }

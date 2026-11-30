@@ -127,16 +127,25 @@ $configData = Helper::appClasses();
 
   $(document).ready(function() {
     $('.select2GeneradorExcel').select2({
+      placeholder: 'Selecciona los campos a exportar',
       dropdownParent: $('#modalGeneradorExcel')
     });
-  });
 
-  // Eso arragle un error en los select2 con el scroll cuando esta dentro de un modal
-  $('#modalGeneradorExcel').on('scroll', function(event) {
-    $(this).find(".select2GeneradorExcel").each(function() {
-      $(this).select2({
-        dropdownParent: $(this).parent()
-      });
+    $('#formGeneradorExcel').on('submit', function(e) {
+      const camposSeleccionados = $('#informacionCamposPeticiones').val();
+      if (!camposSeleccionados || camposSeleccionados.length === 0) {
+        e.preventDefault();
+        Swal.fire({
+          title: 'Selecciona al menos un campo',
+          text: 'Debes elegir al menos un campo para generar el informe en Excel.',
+          icon: 'warning',
+          confirmButtonText: 'Entendido',
+          customClass: {
+            confirmButton: 'btn btn-primary waves-effect waves-light'
+          },
+          buttonsStyling: false
+        });
+      }
     });
   });
 
@@ -963,6 +972,7 @@ $configData = Helper::appClasses();
                   <option value="asignadas_a_mi" {{ isset($filtroAsignacion) && $filtroAsignacion === 'asignadas_a_mi' ? 'selected' : '' }}>Asignadas a mí</option>
                 </select>
               </div>
+            </div>
         </div>
         <div class="offcanvas-footer p-5 border-top border-2 px-8">
             <button type="submit" class="btnGuardar btn btn-sm py-2 px-4 rounded-pill btn-primary waves-effect waves-light">Filtrar</button>
@@ -972,7 +982,7 @@ $configData = Helper::appClasses();
   </form>
 
   <!-- offcanvas generador de excel  -->
-  <form class="forms-sample" method="POST" action="{{ route('peticion.generarExcel', $tipo) }}">
+  <form id="formGeneradorExcel" class="forms-sample" method="POST" action="{{ route('peticion.generarExcel', $tipo) }}">
     @csrf
     <textarea id="parametros-busqueda-excel" name="parametrosBusqueda" class="d-none">{{json_encode(request()->input())}}</textarea>
     <div class="offcanvas offcanvas-end event-sidebar modalSelect2"  tabindex="-1" id="modalGeneradorExcel" aria-labelledby="modalGeneradorExcelLabel">

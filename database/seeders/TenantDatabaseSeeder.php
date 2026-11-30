@@ -236,5 +236,6 @@ class TenantDatabaseSeeder extends Seeder
         $this->call(GamificationEjemploSeeder::class);
         $this->call(TipoHitoSeeder::class);
         $this->call(LoginBrandingPermissionSeeder::class);
+        $this->call(AgregarPermisoGestionMenuPrincipalSeeder::class);
     }
 }

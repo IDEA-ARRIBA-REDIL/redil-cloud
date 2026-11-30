@@ -2,44 +2,36 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AvanceHabitoRv;
+use App\Http\Requests\GuardarAvancesRuedaDeLaVidaRequest;
+use App\Http\Requests\GuardarEvaluacionRuedaDeLaVidaRequest;
 use App\Models\Configuracion;
 use App\Models\ConfiguracionRv;
 use App\Models\HabitoUsuarioRv;
 use App\Models\MetaUsuarioRv;
 use App\Models\RuedaDeLaVidaUser;
 use App\Models\SeccionRv;
-use Carbon\Carbon;
+use App\Services\CatalogoEvaluacionRuedaDeLaVida;
+use App\Services\ConsultarResumenRuedaDeLaVida;
+use App\Services\RegistrarAvancesRuedaDeLaVida;
+use App\Services\RegistrarEvaluacionRuedaDeLaVida;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Http\RedirectResponse;
 
 class RuedaDeLaVidaController extends Controller
 {
-    //
-
-    public function gestor()
+    public function gestor(): RedirectResponse
     {
-        $rolActivo = auth()->user()->roles()->wherePivot('activo', true)->first();
+        $tieneEvaluaciones = auth()->user()->ruedasDeLaVida()->exists();
 
-        // verificar si cumple el permiso
-        $rolActivo->verificacionDelPermiso('rueda_de_la_vida.item_rueda_de_la_vida');
-
-        $usuario = auth()->user();
-        $ruedasDeLaVida = RuedaDeLaVidaUser::where('usuario_id', $usuario->id)->orderBy('created_at', 'asc')->paginate(10);
-
-        if ($ruedasDeLaVida->isNotEmpty()) {
-            return redirect()->route('ruedaDeLaVida.historial'); // Redirige a la ruta nombrada 'historial'
-        } else {
-            return redirect()->route('ruedaDeLaVida.bienvenida'); // Redirige a la ruta nombrada 'bienvenida'
-        }
+        return redirect()->route($tieneEvaluaciones ? 'ruedaDeLaVida.historial' : 'ruedaDeLaVida.bienvenida');
     }
 
-    public function historial()
+    public function historial(): View
     {
         $usuario = auth()->user();
-        $configuracionRv = ConfiguracionRv::first();
-        $ruedasDeLaVida = RuedaDeLaVidaUser::where('usuario_id', $usuario->id)->orderBy('created_at', 'asc')->paginate(10);
+        $configuracionRv = ConfiguracionRv::actual();
+        $ruedasDeLaVida = $usuario->ruedasDeLaVida()->orderBy('created_at')->orderBy('id')->paginate(10);
 
         return view(
             'contenido.paginas.rueda-de-la-vida.historial',
@@ -51,10 +43,10 @@ class RuedaDeLaVidaController extends Controller
         );
     }
 
-    public function bienvenida()
+    public function bienvenida(): View
     {
         $usuario = auth()->user();
-        $configuracionRv = ConfiguracionRv::first();
+        $configuracionRv = ConfiguracionRv::actual();
 
         $configuracion = Configuracion::first();
 
@@ -69,10 +61,10 @@ class RuedaDeLaVidaController extends Controller
         );
     }
 
-    public function finalizada()
+    public function finalizada(): View
     {
         $usuario = auth()->user();
-        $configuracionRv = ConfiguracionRv::first();
+        $configuracionRv = ConfiguracionRv::actual();
         $configuracion = Configuracion::first();
 
         return view(
@@ -86,68 +78,30 @@ class RuedaDeLaVidaController extends Controller
         );
     }
 
-    public function gestionar()
+    public function gestionar(): View
     {
-        $rolActivo = auth()->user()->roles()->wherePivot('activo', true)->first();
-
-        if ($rolActivo && ! $rolActivo->hasPermissionTo('rueda_de_la_vida.item_rueda_de_la_vida')) {
-            abort(403, 'No tienes permisos para gestionar la Rueda de la Vida.');
-        }
-
-        $configuracionRv = ConfiguracionRv::first();
+        $configuracionRv = ConfiguracionRv::actual();
 
         return view('contenido.paginas.rueda-de-la-vida.gestionar', [
             'configuracionRv' => $configuracionRv,
         ]);
     }
 
-    public function resumen(RuedaDeLaVidaUser $rueda)
+    public function resumen(RuedaDeLaVidaUser $rueda, ConsultarResumenRuedaDeLaVida $consulta): View
     {
-        $usuario = auth()->user();
-        $configuracionRv = ConfiguracionRv::first();
-        $seccionesContadorPromedios = SeccionRv::with('campos')->where('tipo_seccion_id', 1)->orderBy('orden', 'asc')->get();
-        $metasUsuario = MetaUsuarioRv::with(['habitos.avances', 'seccion'])->where('rueda_de_la_vida_id', $rueda->id)->get();
-
-        // 1. Optimización: Precálculo de promedios por sección en una sola consulta agregada para evitar N+1
-        $promediosPorSeccion = DB::table('campo_rueda_de_la_vida')
-            ->join('campos_seccion_rv', 'campo_rueda_de_la_vida.campos_seccion_rv_id', '=', 'campos_seccion_rv.id')
-            ->where('campo_rueda_de_la_vida.rueda_de_la_vida_id', $rueda->id)
-            ->groupBy('campos_seccion_rv.seccion_rv_id')
-            ->select('campos_seccion_rv.seccion_rv_id', DB::raw('AVG(campo_rueda_de_la_vida.valor) as promedio'))
-            ->pluck('promedio', 'seccion_rv_id')
-            ->map(fn ($valor) => (float) $valor)
-            ->toArray();
-
-        // 2. Cargar hábitos calificados con su valor y nombre de campo abierto para esta rueda
-        $camposCalificados = $rueda->campos()
-            ->with('seccion')
-            ->orderBy('campos_seccion_rv.orden', 'asc')
-            ->get()
-            ->groupBy('seccion_rv_id');
-
-        return view(
-            'contenido.paginas.rueda-de-la-vida.resumen',
-            [
-                'usuario' => $usuario,
-                'configuracionRv' => $configuracionRv,
-                'seccionesContadorPromedios' => $seccionesContadorPromedios,
-                'rueda' => $rueda,
-                'promediosPorSeccion' => $promediosPorSeccion,
-                'metasUsuario' => $metasUsuario,
-                'camposCalificados' => $camposCalificados,
-            ]
-        );
+        return view('contenido.paginas.rueda-de-la-vida.resumen', $consulta->consultar($rueda) + [
+            'rueda' => $rueda,
+        ]);
     }
 
-    public function nueva()
+    public function nueva(): View
     {
-        $secciones = SeccionRv::orderBy('orden', 'asc')->get();
-        $seccionesContadorPromedios = SeccionRv::with('campos')->where('tipo_seccion_id', 1)->get();
-        $seccionesContador = SeccionRv::where('tipo_seccion_id', 1)->orderBy('orden', 'asc')->get();
+        $secciones = SeccionRv::with(['tipoSeccion', 'campos'])->orderBy('orden')->orderBy('id')->get();
+        $seccionesContador = $secciones->where('tipo_seccion_id', 1);
+        $seccionesContadorPromedios = $seccionesContador->filter(fn (SeccionRv $seccion): bool => $seccion->campos->isNotEmpty());
         $cantidadTotalSecciones = $secciones->count();
         $configuracion = Configuracion::first();
-        $configuracionRv = ConfiguracionRv::first();
-        $maximoId = $secciones->last()?->id ?? 1;
+        $configuracionRv = ConfiguracionRv::actual();
 
         return view(
             'contenido.paginas.rueda-de-la-vida.nueva',
@@ -158,112 +112,23 @@ class RuedaDeLaVidaController extends Controller
                 'configuracionRv' => $configuracionRv,
                 'seccionesContadorPromedios' => $seccionesContadorPromedios,
                 'seccionesContador' => $seccionesContador,
-                'maximoId' => $maximoId,
+                'firmaCatalogo' => CatalogoEvaluacionRuedaDeLaVida::firma(
+                    CatalogoEvaluacionRuedaDeLaVida::capturar($seccionesContador, $configuracionRv),
+                ),
             ]
         );
     }
 
-    public function crear(Request $request)
+    public function crear(GuardarEvaluacionRuedaDeLaVidaRequest $request, RegistrarEvaluacionRuedaDeLaVida $registrar): RedirectResponse
     {
-        $usuario = auth()->user();
-        $fechaHoy = Carbon::now()->format('Y-m-d');
-
-        DB::transaction(function () use ($request, $usuario, $fechaHoy) {
-            // 1. Crear cabecera de la rueda de la vida
-            $ruedaDelaVida = new RuedaDeLaVidaUser;
-            $ruedaDelaVida->usuario_id = $usuario->id;
-            $ruedaDelaVida->fecha = $fechaHoy;
-            $ruedaDelaVida->promedio_general = $request->valorPromedioGeneralOculto ?? 0;
-            $ruedaDelaVida->save();
-
-            // 2. Guardar los campos y calificaciones de cada sección
-            $secciones = SeccionRv::with('campos')->where('tipo_seccion_id', 1)->orderBy('orden', 'asc')->get();
-            $promediosSecciones = [];
-
-            foreach ($secciones as $seccion) {
-                $valoresSeccion = [];
-
-                foreach ($seccion->campos as $campo) {
-                    $valorInput = $request->input('campo-'.$campo->id.'-seccion-'.$seccion->id);
-                    $valorNumerico = is_numeric($valorInput) ? min(10, max(0, (float) $valorInput)) : 0;
-                    $valoresSeccion[] = $valorNumerico;
-
-                    if ($campo->abierto) {
-                        $nombreAbierto = $request->input('campo-abierto-'.$campo->id.'-seccion-'.$seccion->id)
-                            ?? $request->input('campo-abierto-'.$campo->id.'-seccion'.$seccion->id);
-                        $nombreAbierto = ! empty($nombreAbierto) ? trim((string) $nombreAbierto) : null;
-
-                        $ruedaDelaVida->campos()->attach($campo->id, [
-                            'valor' => $valorNumerico,
-                            'nombre_campo_abierto' => $nombreAbierto,
-                        ]);
-                    } else {
-                        $ruedaDelaVida->campos()->attach($campo->id, [
-                            'valor' => $valorNumerico,
-                        ]);
-                    }
-                }
-
-                if (count($valoresSeccion) > 0) {
-                    $promediosSecciones[] = array_sum($valoresSeccion) / count($valoresSeccion);
-                }
-            }
-
-            // 3. Si no vino promedio general del frontend o se requiere consistencia, calcularlo en backend
-            if (empty($ruedaDelaVida->promedio_general) && count($promediosSecciones) > 0) {
-                $ruedaDelaVida->promedio_general = round(array_sum($promediosSecciones) / count($promediosSecciones), 1);
-                $ruedaDelaVida->save();
-            }
-
-            // 4. Guardar las metas y hábitos creados dinámicamente por el usuario
-            $metasData = $request->input('metas', []);
-
-            foreach ($metasData as $metaData) {
-                $nombreMeta = trim($metaData['nombre'] ?? '');
-                $seccionRvId = $metaData['seccion_rv_id'] ?? null;
-
-                if ($nombreMeta === '' || ! $seccionRvId) {
-                    continue;
-                }
-
-                $meta = MetaUsuarioRv::create([
-                    'rueda_de_la_vida_id' => $ruedaDelaVida->id,
-                    'seccion_rv_id' => $seccionRvId,
-                    'nombre' => $nombreMeta,
-                ]);
-
-                $habitosData = $metaData['habitos'] ?? [];
-
-                foreach ($habitosData as $nombreHabito) {
-                    $nombreHabito = trim($nombreHabito ?? '');
-
-                    if ($nombreHabito === '') {
-                        continue;
-                    }
-
-                    HabitoUsuarioRv::create([
-                        'meta_usuario_rv_id' => $meta->id,
-                        'nombre' => $nombreHabito,
-                    ]);
-                }
-            }
-        });
+        $registrar->registrar($request->user(), $request->areasEvaluables(), $request->validated(), $request->catalogoEvaluado());
 
         return redirect()->route('ruedaDeLaVida.finalizada');
     }
 
-    /**
-     * Devuelve el historial de avances de todos los hábitos de una meta en JSON.
-     * Cada hábito incluye sus registros de avance ordenados por período ascendente.
-     */
-    public function avancesHabitos(MetaUsuarioRv $meta): JsonResponse
+    public function avancesHabitos(MetaUsuarioRv $meta, RegistrarAvancesRuedaDeLaVida $avances): JsonResponse
     {
-        $configuracionRv = ConfiguracionRv::first();
-        $periodicidad = (int) $configuracionRv->periodicidad;
-
-        // Calcular el inicio del período actual
-        $hoy = Carbon::today();
-        $periodoActualInicio = $this->calcularPeriodoActual($meta, $periodicidad);
+        $periodoActualInicio = $avances->periodoActual($meta->ruedaDeLaVida);
 
         $habitos = $meta->habitos()->with('avances')->get()->map(function ($habito) use ($periodoActualInicio) {
             $periodoStr = $periodoActualInicio->toDateString();
@@ -285,68 +150,19 @@ class RuedaDeLaVidaController extends Controller
         return response()->json([
             'habitos' => $habitos,
             'periodo_actual_inicio' => $periodoActualInicio->toDateString(),
-            'ya_registrado' => $habitos->every(fn ($h) => $h['periodo_registrado']),
+            'ya_registrado' => $habitos->isNotEmpty() && $habitos->every(fn ($h) => $h['periodo_registrado']),
         ]);
     }
 
-    /**
-     * Guarda el avance del período actual para todos los hábitos de una meta.
-     * Si el período ya fue registrado, rechaza la operación.
-     */
-    public function guardarAvanceHabitos(Request $request, MetaUsuarioRv $meta): JsonResponse
+    public function guardarAvanceHabitos(GuardarAvancesRuedaDeLaVidaRequest $request, MetaUsuarioRv $meta, RegistrarAvancesRuedaDeLaVida $avances): JsonResponse
     {
-        $configuracionRv = ConfiguracionRv::first();
-        $periodicidad = (int) $configuracionRv->periodicidad;
-
-        $periodoActualInicio = $this->calcularPeriodoActual($meta, $periodicidad);
-
-        // Validar que el período actual no haya sido registrado para ningún hábito
-        $primerHabito = $meta->habitos()->first();
-        if ($primerHabito) {
-            $yaRegistrado = AvanceHabitoRv::where('habito_usuario_rv_id', $primerHabito->id)
-                ->where('periodo_inicio', $periodoActualInicio->toDateString())
-                ->exists();
-
-            if ($yaRegistrado) {
-                return response()->json(['error' => 'Este período ya fue registrado.'], 422);
-            }
-        }
-
-        $request->validate([
-            'puntajes' => ['required', 'array'],
-            'puntajes.*' => ['required', 'integer', 'min:0', 'max:10'],
-        ]);
-
-        foreach ($request->puntajes as $habitoId => $puntaje) {
-            // Verificar que el hábito pertenece a la meta
-            $habito = $meta->habitos()->find($habitoId);
-
-            if (! $habito) {
-                continue;
-            }
-
-            AvanceHabitoRv::create([
-                'habito_usuario_rv_id' => $habito->id,
-                'puntaje' => $puntaje,
-                'periodo_inicio' => $periodoActualInicio->toDateString(),
-            ]);
-        }
-
-        return response()->json(['success' => true, 'mensaje' => 'Avance registrado correctamente.']);
+        return $this->respuestaGuardadoAvance($avances->registrar($meta, $request->validated('puntajes')));
     }
 
-    /**
-     * Devuelve el estado de avances de un hábito individual en JSON.
-     * Incluye si el período actual ya fue registrado y el último puntaje para prellenar.
-     */
-    public function avancesHabito(HabitoUsuarioRv $habito): JsonResponse
+    public function avancesHabito(HabitoUsuarioRv $habito, RegistrarAvancesRuedaDeLaVida $avances): JsonResponse
     {
-        $configuracionRv = ConfiguracionRv::first();
-        $periodicidad = (int) $configuracionRv->periodicidad;
-
-        $habito->load(['avances', 'meta.ruedaDeLaVida']);
-        $fechaCreacion = Carbon::parse($habito->meta->ruedaDeLaVida->fecha);
-        $periodoActualInicio = $this->calcularPeriodoDesde($fechaCreacion, $periodicidad);
+        $habito->load('avances');
+        $periodoActualInicio = $avances->periodoActual($habito->meta->ruedaDeLaVida);
 
         $periodoStr = $periodoActualInicio->toDateString();
         $avancePeriodoActual = $habito->avances
@@ -368,59 +184,22 @@ class RuedaDeLaVidaController extends Controller
         ]);
     }
 
-    /**
-     * Guarda el avance del período actual para un hábito individual.
-     */
-    public function guardarAvanceHabito(Request $request, HabitoUsuarioRv $habito): JsonResponse
+    public function guardarAvanceHabito(GuardarAvancesRuedaDeLaVidaRequest $request, HabitoUsuarioRv $habito, RegistrarAvancesRuedaDeLaVida $avances): JsonResponse
     {
-        $configuracionRv = ConfiguracionRv::first();
-        $periodicidad = (int) $configuracionRv->periodicidad;
-
-        $habito->load('meta.ruedaDeLaVida');
-        $fechaCreacion = Carbon::parse($habito->meta->ruedaDeLaVida->fecha);
-        $periodoActualInicio = $this->calcularPeriodoDesde($fechaCreacion, $periodicidad);
-
-        $yaRegistrado = AvanceHabitoRv::where('habito_usuario_rv_id', $habito->id)
-            ->where('periodo_inicio', $periodoActualInicio->toDateString())
-            ->exists();
-
-        if ($yaRegistrado) {
-            return response()->json(['error' => 'Este período ya fue registrado.'], 422);
-        }
-
-        $request->validate([
-            'puntaje' => ['required', 'integer', 'min:0', 'max:10'],
-        ]);
-
-        AvanceHabitoRv::create([
-            'habito_usuario_rv_id' => $habito->id,
-            'puntaje' => $request->puntaje,
-            'periodo_inicio' => $periodoActualInicio->toDateString(),
-        ]);
-
-        return response()->json(['success' => true, 'mensaje' => 'Avance registrado correctamente.']);
-    }
-
-    /**
-     * Calcula la fecha de inicio del período actual en función de la fecha de creación
-     * de la rueda y la periodicidad configurada.
-     */
-    private function calcularPeriodoActual(MetaUsuarioRv $meta, int $periodicidad): Carbon
-    {
-        return $this->calcularPeriodoDesde(
-            Carbon::parse($meta->ruedaDeLaVida->fecha),
-            $periodicidad
+        return $this->respuestaGuardadoAvance(
+            $avances->registrar($habito->meta, [$habito->getKey() => $request->validated('puntaje')])
         );
     }
 
-    /**
-     * Lógica base del cálculo de período a partir de una fecha de inicio.
-     */
-    private function calcularPeriodoDesde(Carbon $fechaCreacion, int $periodicidad): Carbon
+    private function respuestaGuardadoAvance(int $cantidad): JsonResponse
     {
-        $diasTranscurridos = $fechaCreacion->diffInDays(Carbon::today());
-        $periodosCompletos = (int) floor($diasTranscurridos / $periodicidad);
+        if ($cantidad === 0) {
+            return response()->json(['error' => 'Los hábitos enviados ya tienen un avance en este período.'], 422);
+        }
 
-        return $fechaCreacion->copy()->addDays($periodosCompletos * $periodicidad);
+        return response()->json([
+            'success' => true,
+            'mensaje' => 'Avance registrado correctamente.',
+        ]);
     }
 }

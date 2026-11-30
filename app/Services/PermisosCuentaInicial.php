@@ -55,7 +55,12 @@ class PermisosCuentaInicial
 
     public static function autorizar(?User $user, string $permission): void
     {
-        abort_unless($user?->roles()->wherePivot('activo', true)
-            ->whereHas('permissions', fn ($query) => $query->where('name', $permission))->exists(), 403);
+        abort_unless(self::tiene($user, $permission), 403);
+    }
+
+    public static function tiene(?User $user, string $permission): bool
+    {
+        return $user?->roles()->wherePivot('activo', true)
+            ->whereHas('permissions', fn ($query) => $query->where('name', $permission))->exists() ?? false;
     }
 }

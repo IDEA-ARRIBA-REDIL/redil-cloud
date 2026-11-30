@@ -22,11 +22,14 @@
                         </span>
                     @endif
                 </div>
-                <!-- Banner para pedir permisos de alertas (Oculto por defecto, JS lo muestra) -->
-                <div id="banner-permiso-notificaciones" class="d-none px-3 pb-2">
-                    <button id="btn-pedir-permisos" class="btn btn-sm btn-label-warning w-100 rounded-pill">
-                        <i class="ti ti-bell-ringing me-1"></i> Activar alertas en celular
+                <div data-push-panel wire:ignore hidden class="px-3 pb-2">
+                    <button type="button" data-push-activate class="btn btn-sm btn-label-warning w-100 rounded-pill">
+                        <i class="ti ti-bell-ringing me-1"></i> Activar alertas en tu celular
                     </button>
+                    <button type="button" data-push-deactivate hidden class="btn btn-sm btn-label-secondary w-100 rounded-pill">
+                        <i class="ti ti-bell-off me-1"></i> Desactivar alertas en este dispositivo
+                    </button>
+                    <p data-push-status hidden role="status" class="small mb-0 mt-1"></p>
                 </div>
             </li>
 
@@ -121,64 +124,22 @@
                 }
             };
 
-            // ========================================================================
-            // PERMISOS DEL USUARIO
-            // ========================================================================
-            // Apple y Google exigen que el usuario dé permiso explícito para recibir 
-            // notificaciones y para poder modificar el icono de la app.
-            const bannerPermisos = document.getElementById('banner-permiso-notificaciones');
-            const btnPedirPermisos = document.getElementById('btn-pedir-permisos');
+            let unreadCount = {{ $conteoNoLeidas }};
+            let pushActivo = false;
 
-            // Mostrar el banner si el navegador soporta Notificaciones y el usuario no ha respondido ('default')
-            // NOTA: Ya NO exigimos 'setAppBadge' in navigator; ese chequeo se hace aparte en triggerBadge()
-            if ('Notification' in window && Notification.permission === 'default' && bannerPermisos) {
-                bannerPermisos.classList.remove('d-none');
-                console.log('Banner de permisos mostrado. Notification.permission:', Notification.permission);
-            }
-
-            if(btnPedirPermisos) {
-                btnPedirPermisos.addEventListener('click', async (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    
-                    // Usamos el objeto PwaPush que creamos en assets/js/pwa-push.js
-                    // Este objeto no solo pide permiso, sino que registra la llave VAPID y la envía al servidor.
-                    if (typeof PwaPush !== 'undefined') {
-                        const success = await PwaPush.requestPermission();
-                        if (success) {
-                            bannerPermisos.classList.add('d-none');
-                            triggerBadge({{ $conteoNoLeidas }});
-                            // Opcional: Feedback al usuario
-                            alert('¡Notificaciones activadas correctamente!');
-                        }
-                    } else {
-                        // Fallback si por alguna razón el script no cargó
-                        const perm = await Notification.requestPermission();
-                        if(perm === 'granted' || perm === 'denied') bannerPermisos.classList.add('d-none');
-                        if(perm === 'granted') triggerBadge({{ $conteoNoLeidas }});
-                    }
-                });
-            }
-
-
-            // Sincronización inicial rápida cuando la página carga
-            triggerBadge({{ $conteoNoLeidas }});
-
-            // ========================================================================
-            // ESCUCHADOR DE EVENTOS DE LIVEWIRE
-            // ========================================================================
-            // Cuando Livewire allá en el servidor PHP hace un ->dispatch('AppBadgeUpdated'),
-            // este bloque de código lo escucha en tiempo real.
-            window.addEventListener('AppBadgeUpdated', (event) => {
-                let unreadCount = 0;
-                // Extraemos el número que PHP nos envió
-                if (event.detail && typeof event.detail.count !== 'undefined') {
-                    unreadCount = event.detail.count;
-                } else if (event.detail && event.detail[0] && typeof event.detail[0].count !== 'undefined') {
-                    unreadCount = event.detail[0].count;
-                }
-                // Llamamos a la función que habla con el teléfono para actualizar el número en el icono.
+            window.addEventListener('redil:push-activated', () => {
+                pushActivo = true;
                 triggerBadge(unreadCount);
+            });
+            window.addEventListener('redil:push-deactivated', () => {
+                pushActivo = false;
+                triggerBadge(0);
+            });
+            window.addEventListener('AppBadgeUpdated', event => {
+                unreadCount = event.detail?.count ?? event.detail?.[0]?.count ?? 0;
+                if (pushActivo) {
+                    triggerBadge(unreadCount);
+                }
             });
         });
     </script>

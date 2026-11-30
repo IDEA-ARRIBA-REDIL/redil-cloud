@@ -15,10 +15,21 @@ class RuedaDeLaVidaUser extends Model
 
     protected $guarded = [];
 
+    protected function casts(): array
+    {
+        return ['catalogo_evaluado' => 'array'];
+    }
+
     public function campos(): BelongsToMany
     {
         return $this->belongsToMany(CampoSeccionRv::class, 'campo_rueda_de_la_vida', 'rueda_de_la_vida_id', 'campos_seccion_rv_id')
+            ->withTrashed()
             ->withPivot('valor', 'nombre_campo_abierto');
+    }
+
+    public function respuestas(): HasMany
+    {
+        return $this->hasMany(CampoRuedaDeLaVida::class, 'rueda_de_la_vida_id');
     }
 
     public function metas(): BelongsToMany

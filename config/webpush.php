@@ -33,7 +33,16 @@ return [
     /**
      * The Guzzle client options used by Minishlink\WebPush.
      */
-    'client_options' => [],
+    'client_options' => [
+        'allow_redirects' => false,
+    ],
+
+    'endpoint_hosts' => [
+        'fcm.googleapis.com',
+        'updates.push.services.mozilla.com',
+        '*.push.apple.com',
+        '*.notify.windows.com',
+    ],
 
     /**
      * The automatic padding in bytes used by Minishlink\WebPush.

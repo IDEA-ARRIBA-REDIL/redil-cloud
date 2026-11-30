@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Notifications\MiRestablecimientoDeContrasena;
 use App\Notifications\MiVerificacionDeCorreo;
+use App\Rules\EndpointSuscripcionPush;
 use Carbon\Carbon;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Builder;
@@ -55,26 +56,23 @@ class User extends Authenticatable implements MustVerifyEmail
         ?string $authToken = null,
         ?string $contentEncoding = null
     ): ?PushSubscription {
-        /** @var PushSubscription|null $subscription */
-        $subscription = PushSubscription::where('endpoint', $endpoint)->first();
+        $suscripciones = PushSubscription::query();
+        $suscripciones->upsert([[
+            'endpoint' => $endpoint,
+            'subscribable_id' => $this->getKey(),
+            'subscribable_type' => $this->getMorphClass(),
+            'public_key' => $publicKey,
+            'auth_token' => $authToken,
+            'content_encoding' => $contentEncoding,
+        ]], ['endpoint']);
 
-        if ($subscription && $this->pushSubscriptions()->where('endpoint', $endpoint)->exists()) {
-            $subscription->public_key = $publicKey;
-            $subscription->auth_token = $authToken;
-            $subscription->content_encoding = $contentEncoding;
-            $subscription->save();
-        } elseif ($subscription) {
-            $this->pushSubscriptions()->save($subscription);
-        } else {
-            $subscription = $this->pushSubscriptions()->create([
-                'endpoint' => $endpoint,
-                'public_key' => $publicKey,
-                'auth_token' => $authToken,
-                'content_encoding' => $contentEncoding,
-            ]);
-        }
+        return $suscripciones->where('endpoint', $endpoint)->first();
+    }
 
-        return $subscription;
+    public function routeNotificationForWebPush(): Collection
+    {
+        return $this->pushSubscriptions
+            ->filter(fn (PushSubscription $suscripcion): bool => EndpointSuscripcionPush::permitido($suscripcion->endpoint));
     }
 
     use HasRoles;
@@ -142,9 +140,15 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function getDefaultFotoUrlAttribute(): string
     {
-        return $this->genero == 1
-            ? Storage::disk('global_media')->url('personas/default-f.png')
-            : Storage::disk('global_media')->url('personas/default-m.png');
+        return self::avatarPredeterminadoUrl($this->genero, $this->getKey());
+    }
+
+    public static function avatarPredeterminadoUrl(int|string|null $genero, int|string|null $usuarioId = null): string
+    {
+        $tipo = $genero == 1 ? 'mujer' : 'hombre';
+        $variante = 1 + (crc32((string) $usuarioId) & 1);
+
+        return Storage::disk('global_media')->url("personas/avatar-{$tipo}-{$variante}.png");
     }
 
     /**
@@ -852,6 +856,20 @@ class User extends Authenticatable implements MustVerifyEmail
         $edad = Carbon::parse($this->fecha_nacimiento)->age;
 
         return $edad;
+    }
+
+    /**
+     * Retorna la ubicación formateada (localidad, ciudad/municipio, país) con los datos disponibles.
+     */
+    public function ubicacionTexto(): ?string
+    {
+        $localidad = $this->localidad?->nombre;
+        $ciudad = $this->municipio?->nombre ?? $this->localidad?->municipio?->nombre;
+        $pais = $this->pais?->nombre ?? $this->municipio?->pais?->nombre ?? $this->localidad?->municipio?->pais?->nombre;
+
+        $partes = collect([$localidad, $ciudad, $pais])->filter()->unique();
+
+        return $partes->isNotEmpty() ? $partes->implode(', ') : null;
     }
 
     // funcion que devuele el rango segun la edad de usuario

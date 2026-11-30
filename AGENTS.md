@@ -1,3 +1,11 @@
+## Restricción vigente para pruebas y actualización de EC2 (2026-11-25)
+
+- Autorización actualizada del usuario (2026-11-25): actualizar EC2 e incluir las migraciones nuevas, incluso los cambios de campos que contienen. Antes de ejecutarlas, revisar su alcance y verificar un respaldo recuperable de la base.
+- Conservar todos los permisos existentes y sus asignaciones. Ejecutar los permisos nuevos mediante un seeder separado, aditivo e idempotente; no usar sincronizaciones que sustituyan asignaciones, revocaciones ni seeders generales.
+- Ejecutar las pruebas con bases y almacenamiento aislados; no activar ensayos que escriban sobre la base habitual ni utilizar credenciales de EC2/RDS para pruebas locales.
+- Esta autorización sustituye la prohibición anterior de migraciones para esta entrega. Separar de ellas cualquier modificación de permisos; no autoriza limpiezas generales, reinicializar la base ni reemplazar las personalizaciones del cliente.
+- Consultar también la restricción vigente al inicio de `agenteAwsGit.md`; sus ejemplos históricos no autorizan cambios de datos o permisos en esta entrega.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
@@ -257,7 +265,3 @@ protected function isAccessible(User $user, ?string $path = null): bool
 - To filter on a particular test name: `php artisan test --compact --filter=testName` (recommended after making a change to a related file).
 
 </laravel-boost-guidelines>
-
-## Flujo de entornos vigente
-
-Antes de probar, sincronizar o desplegar, consultar `ARCHITECTURE.md`, secciones 10.0 y 10.1, y `agenteAwsGit.md` para EC2. El flujo vigente es local con BD independiente → pruebas locales → cPanel compartido por SFTP → verificación en cPanel → publicación/revisión en GitHub → actualización/verificación en EC2 del cliente. Esta regla sustituye las instrucciones antiguas que restringían el Mac a edición o indicaban subir automáticamente al terminar. No saltar etapas ni atribuir resultados de un ambiente a otro; conservar las autorizaciones específicas de Git, datos y despliegue.

@@ -76,8 +76,9 @@ El sistema utiliza la tabla `theme_settings` para persistir colores hex.
 ## 5. Relación con Otros Agentes
 
 - **`agenteMultiTenancy`**: La generación del CSS es por tenant. Cada iglesia tiene su propia carpeta de assets en `public/storage/{tenant_id}/theme/`.
-- **`agenteLogin`**: Los colores de la categoría `login` afectan directamente la apariencia de la página de autenticación (fondo, texto, gradientes).
+- **`agenteLogin`**: Los colores de la categoría `login` afectan directamente la apariencia de la página de autenticación (fondo, texto, gradientes). En `App\Services\LoginBrandingResolver`, si el tenant **no** tiene `left_image_path` propio configurado y tiene activo un registro `ThemeSetting` con `class = 'bg-login-left'` y `value` diligenciado, `left_image_url` se resuelve en `null` para no superponer la imagen predeterminada central sobre el color del tema; si el tenant sí carga una imagen propia, la imagen personalizada conserva prioridad.
 - **`agenteEscuelas`**: La categoría `menu` incluye configuración específica para el menú de escuelas (`bg-menu-theme-escuelas`).
+- **Almacenamiento de marca en Laravel Cloud (`redil-cloud-produccion`)**: Los logos, imágenes de login y recursos de `MarcaBlancaTenant` / `PersonalizacionLogin` utilizan `App\Services\TenantBrandingStorage` (`redil_marca`, leído vía `readStream()` para cargas temporales S3) y se sirven con la ruta `tenant.branding.asset` (`/marca/...`), incluyendo las vistas previas del panel central (`MarcaBlancaTenant::urlAssetTenant()`). En `personalizacion-login.blade.php` se muestra alerta verde de confirmación al finalizar la carga temporal antes de guardar.
 
 ---
 **Nota**: Cualquier cambio en la estructura de `ThemeSetting` o las categorías debe reflejarse también en `ThemeService::generateScssVariables()` para que se genere el CSS correspondiente.

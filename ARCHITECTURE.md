@@ -195,11 +195,12 @@ Tenant (Iglesia)
 
 ### Theme System
 
-- `ThemeSetting` almacena colores hex por categoría
-- `ThemeService` genera CSS dinámico desde la base de datos
+- `ThemeSetting` almacena colores hex por categoría (`colors`, `button`, `login`, `menu`, etc.).
+- `ThemeService` genera CSS dinámico desde la base de datos.
 - La edición de colores requiere una prestación de logo o marca blanca activa, además del permiso tenant correspondiente.
-- La presentación del login tiene valores predeterminados en la base central y recursos opcionales en cada tenant. `LoginBrandingResolver` aplica la licencia y resuelve el fallback sin duplicar los archivos globales.
-- CSS almacenado en `storage/{tenant_id}/theme/_custom-variables.css`
+- La presentación del login tiene valores predeterminados en la base central y recursos opcionales en cada tenant. `LoginBrandingResolver` aplica la licencia, respeta un `ThemeSetting` activo (`bg-login-left`) cuando el tenant no tiene imagen izquierda propia, y resuelve el fallback sin duplicar los archivos globales.
+- En Laravel Cloud (`redil-cloud-produccion`), `TenantBrandingStorage` abstrae el almacenamiento remoto (`redil_marca` en Cloudflare R2, servido vía `tenant.branding.asset` en `/marca/...`) frente al almacenamiento local, tanto para `PersonalizacionLogin` y `MarcaBlancaTenant` como para los PNG personalizados de `AccionesDashboard`.
+- CSS almacenado en `storage/{tenant_id}/theme/_custom-variables.css` (o servido dinámicamente según `cuenta_inicial.tema_dinamico`).
 
 ### Notification System
 
@@ -512,6 +513,42 @@ Aspectos transversales del repositorio centralizados en `knowledge/tech/`:
 
 ### 12.7. Orquestador de Reglas y Dominios
 
-El archivo maestro [knowledge/tech/orchestrator.md](file:///Users/macosxdarwin/Desktop/REDIL-CLOUD/knowledge/tech/orchestrator.md) rige el enrutamiento de solicitudes, las puertas de alcance por dominio (actualmente piloto en Usuarios, Roles/Permisos y Grupos con excepciones autorizadas como WI-017 AdminGlobal) y las decisiones arquitectónicas congeladas.
+El archivo maestro [knowledge/tech/orchestrator.md](file:///Users/m/Desktop/REDIL-CLOUD/knowledge/tech/orchestrator.md) rige el enrutamiento de solicitudes, las puertas de alcance por dominio (actualmente piloto en Usuarios, Roles/Permisos y Grupos con excepciones autorizadas como WI-017 AdminGlobal) y las decisiones arquitectónicas congeladas.
+
+---
+
+## 13. Eficiencia de Tokens, Velocidad de Ejecución y Validaciones Críticas para Agentes
+
+Para evitar consumo excesivo de tokens, demoras innecesarias y regresiones al promover cambios entre Local, cPanel y Laravel Cloud, todo agente DEBE aplicar estas reglas operativas:
+
+### 13.1. Optimización de Tokens y Turnos
+
+1. **Lectura quirúrgica en archivos monolíticos:** Varios controladores y seeders superan las 2.500–4.400 líneas (`GrupoController.php`, `ConsolidacionController.php`, `PeticionController.php`, `UserController.php`, `PermisoSeeder.php`). Queda prohibido leer cientos de líneas a ciegas: localizar primero la línea exacta con `grep -n` y leer rangos acotados (`40–80` líneas alrededor del método objetivo).
+2. **Agrupación estricta por turno (Batching):** Ejecutar en paralelo todas las lecturas independientes en un turno y todas las ediciones independientes en otro. No hacer una llamada de herramienta por turno ni releer archivos que no han cambiado.
+3. **Uso directo de herramientas nativas en `~/Desktop`:** Dado que `/Users/m/Desktop/REDIL-CLOUD` está protegido por el sandbox de macOS para comandos de terminal que escriben en disco, usar directamente las herramientas nativas de lectura/edición de archivos para modificar código en lugar de scripts intermedios en shell, reservando `BypassSandbox: true` únicamente para operaciones reales de red/socket (`PostgreSQL`, `SSH/SFTP`, `git push`).
+4. **Conexiones SSH/SFTP no interactivas sin esperas de `pty`:** En OpenSSH moderno sobre macOS, usar `SSH_ASKPASS` efímero (`chmod 700`, eliminado en `finally`) con `SSH_ASKPASS_REQUIRE=force` y `ConnectTimeout=10` leyendo `.vscode/sftp.json` sin exponer credenciales en argumentos ni logs, evitando bloqueos de 60s por `pseudo-terminal`.
+5. **Una sola corrida consolidada de validación final:** Agrupar al cierre de la edición:
+   - `vendor/bin/pint <rutas_modificadas> --format agent` (en el repo local pasar rutas explícitas en lugar de `--dirty` global para no escanear respaldos históricos como `migracion-crecer/`).
+   - `php -l` sobre los archivos PHP tocados.
+   - `php -d memory_limit=512M vendor/bin/phpunit <tests_afectados>` (evita agotamiento del límite CLI de `128M` cuando se ejecutan migraciones completas de tenants).
+6. **Corte de contexto entre fases grandes:** Cuando el usuario encadene tareas distintas en una misma sesión (ej. desarrollo de módulo → sincronización cPanel → despliegue Cloud), recomendar `/compact` o abrir conversación nueva al cerrar cada fase para no reenviar decenas de miles de tokens acumulados en cada turno.
+
+### 13.2. Validaciones Críticas de Permisos, Migraciones y Laravel Cloud
+
+1. **Precedencia obligatoria `*_todos` / `*_todas` sobre `*_solo_ministerio`:**
+   - En REDIL, los permisos `*_solo_ministerio` y `listar_solo_*` (`PermisosCuentaInicial::RESTRICCIONES_ALCANCE`) son **filtros restrictivos de alcance**, no capacidades aditivas.
+   - Nunca asignarlos a roles globales (`Super Administrador REDIL`, `Administrador iglesia`) en seeders ni migraciones.
+   - En todo controlador, modelo, middleware o componente Livewire, evaluar siempre primero el permiso global (`*_todos` / `*_todas`) y encadenar la restricción ministerial con `elseif` (o `! $rolActivo->hasPermissionTo('..._todos')`), nunca con dos `if` consecutivos que sobrescriban la consulta global con `gruposMinisterio()`.
+2. **Migraciones tenant seguras para cuentas nuevas y existentes:**
+   - Si una migración tenant inserta registros en catálogos base (`campos_formulario_usuario`, `campos_perfil_usuario`, `campos_informe_excel`), condicionar el `insert` a `DB::table('...')->exists()` para no desplazar los IDs canónicos `1..N` cuando `tenants:migrate` corre en una cuenta nueva vacía antes de `CuentaInicialTenantSeeder`.
+   - En Laravel Cloud (`redil-cloud-produccion`), no eliminar columnas históricas con datos (`users.ciudad`, `barrios`, etc.) salvo instrucción explícita y respaldo verificado.
+3. **Disco efímero e integridad de `global_media` en Laravel Cloud:**
+   - Todo archivo agregado a `resources/global-media.json` DEBE quedar des-ignorado explícitamente tanto en `.gitignore` raíz como en `storage/app/global_media/.gitignore`, validando antes del commit con `node resources/publish-global-media.cjs` y comprobando que el 100% del manifiesto figure en `git ls-files storage/app/global_media` (de lo contrario `pnpm run build` fallará en Cloud).
+   - No depender de rutas locales de tenant (`tenant_asset(...)`) para íconos, banners, pines de mapa o fondos predeterminados sin contar con respaldo en `global_media`, R2 (`TenantBrandingStorage`) o renderizado CSS/SVG.
+4. **Frontera entre repositorio Local y repositorio limpio de Cloud:**
+   - `/Users/m/Desktop/REDIL-CLOUD` corresponde al entorno local / cPanel / EC2; `/Users/m/Desktop/REDIL-CLOUD/storage/app/private/repo-produccion/redil-cloud-produccion` corresponde a `IDEA-ARRIBA-REDIL/redil-cloud-produccion` (`main`).
+   - Al promover cambios hacia `redil-cloud-produccion`, nunca sobrescribir los archivos exclusivos de Cloud (`config/cuenta_inicial.php`, `TenantBrandingStorage.php`, `ThemeService.php`, `LoginBrandingResolver.php`, `PersonalizacionLogin*`, `MarcaBlancaTenant.php`, `ConfigurarNuevoTenantJob.php`, `macros.blade.php` ni la guardia `app()->environment(['local', 'testing'])` en `routes/app.php`).
+   - En Laravel Cloud la base PostgreSQL activa del entorno principal es `redil_inicial` (`--base=redil_inicial`). Las pruebas automatizadas locales de aprovisionamiento (`CuentaInicialTenantTest`, `DemoComercialTenantTest`) deben usar exclusivamente bases efímeras `redil_integracion_test_YYYYMMDD` y eliminarlas al finalizar.
+
 
 

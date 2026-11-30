@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 
 class Configuracion extends Model
 {
@@ -123,5 +124,18 @@ class Configuracion extends Model
         }
 
         return tenant_asset('img/donaciones/'.$this->banner_donacion_ofrenda);
+    }
+
+    public function getImagenBienvenidaTiempoConDiosUrlAttribute(): string
+    {
+        if (! empty($this->imagen_bienvenida_tiempo_con_dios)) {
+            return tenant_asset($this->imagen_bienvenida_tiempo_con_dios);
+        }
+
+        $imagenAnterior = 'img/tiempo-con-dios/banner-bienvenida.png';
+
+        return Storage::exists($imagenAnterior)
+            ? tenant_asset($imagenAnterior)
+            : Storage::disk('global_media')->url('/tiempo-con-dios/banner-bienvenida.png');
     }
 }

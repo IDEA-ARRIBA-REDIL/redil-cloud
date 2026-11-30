@@ -4809,10 +4809,9 @@ class UserController extends Controller
             if ($busqueda == '') {
                 $busqueda .= $usuario->pais ? $usuario->pais->nombre.'' : '';
             }
-            $ubicacionInicial = Http::get("https://nominatim.openstreetmap.org/search?q=$busqueda$&format=json");
-            $ubicacionInicial = collect(json_decode($ubicacionInicial))->first();
-            $longitudInicial = ($ubicacionInicial && $ubicacionInicial->lon) ? $ubicacionInicial->lon : -72.9088133;
-            $latitudInicial = ($ubicacionInicial && $ubicacionInicial->lat) ? $ubicacionInicial->lat : 4.099917;
+            $ubicacionInicial = app(\App\Services\GeocodingService::class)->obtenerCoordenadasIniciales($busqueda);
+            $longitudInicial = $ubicacionInicial ? $ubicacionInicial['lon'] : -72.9088133;
+            $latitudInicial = $ubicacionInicial ? $ubicacionInicial['lat'] : 4.099917;
 
             if ($iglesia->latitud && $iglesia->longitud) {
                 $iglesia->latitud = $longitudInicial;
@@ -4840,21 +4839,54 @@ class UserController extends Controller
             $formulario = FormularioUsuario::find($formulario);
         }
 
+        // 1. Obtener IDs de tipos de grupo donde el rol activo tiene denegado asignar integrantes
+        $tiposGruposDenegadosPorRol = $rolActivo->privilegiosTiposGrupo()
+            ->wherePivot('asignar_asistente', false)
+            ->pluck('tipo_grupos.id')
+            ->toArray();
+
+        // 2. Determinar la consulta base según cobertura del rol activo
         if ($rolActivo->hasPermissionTo('personas.mostrar_todos_los_grupos_en_geoasignacion')) {
-            $grupos = Grupo::with('tipoGrupo')->select('id', 'nombre', 'latitud', 'longitud', 'direccion', 'tipo_grupo_id')->get();
+            $gruposQuery = Grupo::query();
         } else {
-            $grupos = $usuario->gruposMinisterio()->select('id', 'nombre', 'latitud', 'longitud', 'direccion', 'tipo_grupo_id')->get();
+            $gruposQuery = auth()->user()->gruposMinisterio();
         }
+
+        // 3. Filtrar solo grupos activos, con coordenadas y de tipos de grupo visibles y permitidos
+        $gruposQuery->with('tipoGrupo')
+            ->where('grupos.dado_baja', false)
+            ->whereNotNull('grupos.latitud')
+            ->whereNotNull('grupos.longitud')
+            ->when(! empty($tiposGruposDenegadosPorRol), function ($query) use ($tiposGruposDenegadosPorRol) {
+                $query->whereNotIn('grupos.tipo_grupo_id', $tiposGruposDenegadosPorRol);
+            })
+            ->whereHas('tipoGrupo', function ($query) use ($rolActivo, $usuario) {
+                $query->where('tipo_grupos.estado', true)
+                    ->where('tipo_grupos.visible_mapa_asignacion', true);
+
+                // Validar restricción de tipos de usuario permitidos si el rol no tiene el permiso global
+                if (! $rolActivo->hasPermissionTo('grupos.privilegio_asignar_asistente_todo_tipo_asistente_a_un_grupo')) {
+                    $query->whereHas('tipoUsuariosPermitidos', function ($subQuery) use ($usuario) {
+                        $subQuery->where('tipo_usuarios.id', $usuario->tipo_usuario_id)
+                            ->where('asignaciones_permitidas_tipo_usuario_tipo_grupo.para_asistentes', true);
+                    });
+                }
+            });
+
+        $grupos = $gruposQuery->select('grupos.id', 'grupos.nombre', 'grupos.latitud', 'grupos.longitud', 'grupos.direccion', 'grupos.tipo_grupo_id')->get();
+
+        // 4. Obtener los IDs de los grupos a los que el usuario ya asiste actualmente
+        $gruposDondeAsisteIds = $usuario->gruposDondeAsiste()->pluck('grupos.id')->toArray();
 
         return view('contenido.paginas.usuario.geo-asignacion', [
             'rolActivo' => $rolActivo,
             'usuario' => $usuario,
             'formulario' => $formulario,
             'configuracion' => $configuracion,
-            // 'ubicacionInicial' => $ubicacionInicial,
             'longitudInicial' => $longitudInicial,
             'latitudInicial' => $latitudInicial,
             'grupos' => $grupos,
+            'gruposDondeAsisteIds' => $gruposDondeAsisteIds,
         ]);
     }
 
@@ -4983,6 +5015,116 @@ class UserController extends Controller
         }
 
         return back()->with('success', 'La contraseña de <b>'.$usuario->nombre(3).'</b> fue cambiada con éxito.');
+    }
+
+    /**
+     * Permite al usuario autenticado cambiar su propia contraseña desde el modal global del navbar.
+     */
+    public function cambiarMiContrasena(Request $request): \Illuminate\Http\JsonResponse
+    {
+        // 1. Validar la contraseña actual y los requisitos de la nueva contraseña.
+        $validated = $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', 'confirmed', 'min:8', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/'],
+        ], [
+            'current_password.required' => 'Debes ingresar tu contraseña actual.',
+            'current_password.current_password' => 'La contraseña actual no es correcta.',
+            'password.required' => 'Debes ingresar una nueva contraseña.',
+            'password.min' => 'La contraseña debe tener al menos 8 caracteres.',
+            'password.regex' => 'La contraseña debe contener al menos 1 letra mayúscula, 1 minúscula y 1 número.',
+            'password.confirmed' => 'La confirmación de la contraseña no coincide.',
+        ]);
+
+        // 2. Actualizar la contraseña del usuario autenticado manteniendo su sesión activa.
+        $usuario = $request->user();
+        $usuario->password = Hash::make($validated['password']);
+        $usuario->save();
+
+        // 3. Enviar notificación informativa por correo electrónico si el usuario tiene correo registrado.
+        if (! empty($usuario->email)) {
+            $mailData = new stdClass;
+            $mailData->subject = 'Cambio de contraseña';
+            $mailData->nombre = $usuario->nombre(3);
+            $mailData->mensaje = 'Tu contraseña ha sido actualizada satisfactoriamente. Si no realizaste este cambio, contacta al soporte inmediatamente.';
+
+            try {
+                Mail::to($usuario->email)->send(new DefaultMail($mailData));
+            } catch (Exception $e) {
+                Log::error('Error al enviar email de autocambio de contraseña', [
+                    'usuario_id' => $usuario->id,
+                    'email' => $usuario->email,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        // 4. Registrar bandera flash para mostrar alerta de éxito al redirigir al dashboard.
+        session()->flash('contrasena_cambiada_exitosamente', true);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Tu contraseña ha sido actualizada correctamente.',
+            'redirect' => route('dashboard'),
+        ]);
+    }
+
+    /**
+     * Permite al usuario autenticado darse de baja a sí mismo desde el modal global del navbar.
+     */
+    public function darmeDeBaja(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $usuario = $request->user();
+
+        // 1. Verificar que el rol activo tenga el permiso habilitado para autobaja.
+        if (! $usuario || ! $usuario->can('personas.opcion_auto_dar_de_baja')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No tienes permiso para darte de baja.',
+            ], 403);
+        }
+
+        // 2. Validar el motivo de baja, observaciones y contraseña actual para confirmar identidad.
+        $validated = $request->validate([
+            'motivo' => ['required', 'integer', Rule::exists('tipos_baja_alta', 'id')->where('dado_baja', true)],
+            'observaciones' => ['nullable', 'string', 'max:500'],
+            'current_password' => ['required', 'current_password'],
+        ], [
+            'motivo.required' => 'Debes seleccionar un motivo de baja.',
+            'motivo.exists' => 'El motivo seleccionado no es válido.',
+            'observaciones.max' => 'Las observaciones no pueden superar los 500 caracteres.',
+            'current_password.required' => 'Debes ingresar tu contraseña actual para confirmar.',
+            'current_password.current_password' => 'La contraseña actual no es correcta.',
+        ]);
+
+        // 3. Registrar en la bitácora reporte_bajas_altas y aplicar SoftDelete manteniendo registros de grupo.
+        DB::transaction(function () use ($usuario, $validated): void {
+            $reporte = new \App\Models\ReporteBajaAlta;
+            $reporte->observaciones = $validated['observaciones'] ?? null;
+            $reporte->tipo_baja_alta_id = $validated['motivo'];
+            $reporte->user_id = $usuario->id;
+            $reporte->fecha = Carbon::now()->format('Y-m-d');
+            $reporte->dado_baja = true;
+
+            if (\Illuminate\Support\Facades\Schema::hasColumn('reporte_bajas_altas', 'autor_id')) {
+                $reporte->autor_id = $usuario->id;
+            }
+
+            $reporte->save();
+            $usuario->delete();
+        });
+
+        // 4. Cerrar la sesión actual y regenerar el token CSRF.
+        \Illuminate\Support\Facades\Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        // 5. Dejar mensaje flash para mostrar en la vista de inicio de sesión.
+        session()->flash('success', 'Tu cuenta ha sido dada de baja correctamente. Si deseas volver en el futuro, podrás reactivarla desde el inicio de sesión.');
+
+        return response()->json([
+            'success' => true,
+            'redirect' => route('login'),
+        ]);
     }
 
     public function validarPaso(Request $request) {}

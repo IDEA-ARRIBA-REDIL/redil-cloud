@@ -2,10 +2,15 @@
 
 namespace App\Livewire\Notificaciones;
 
+use App\Traits\ConsultaNotificaciones;
+use Illuminate\Support\Str;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 class CampanaNotificaciones extends Component
 {
+    use ConsultaNotificaciones;
+
     public int $conteoNoLeidas = 0;
 
     public $notificaciones = [];
@@ -18,25 +23,17 @@ class CampanaNotificaciones extends Component
     public function mount(): void
     {
         $this->actualizarConteo();
-        $this->cargarNotificaciones();
     }
 
     /**
-     * Actualiza el conteo de no leídas (llamado por wire:poll cada 30s).
+     * Refresca las notificaciones visibles y la insignia en cada consulta periódica.
      */
+    #[On('notificaciones-actualizadas')]
     public function actualizarConteo(): void
     {
-        $viejoConteo = $this->conteoNoLeidas;
-        $this->conteoNoLeidas = auth()->user()->unreadNotifications()->count();
+        $this->conteoNoLeidas = $this->notificacionesVigentes()->unread()->count();
+        $this->cargarNotificaciones();
 
-        // ============================================================================
-        // CONEXIÓN LARAVEL -> NAVEGADOR
-        // ============================================================================
-        // Aquí le decimos al frontend (JavaScript en el navegador) cuál es el nuevo
-        // número de notificaciones usando el sistema de Eventos de Livewire (dispatch).
-        // El navegador está "escuchando" este evento ('AppBadgeUpdated') y cuando lo
-        // recibe, usa la API del navegador (App Badging API) para mandarle ese número
-        // al icono de la PWA en la pantalla de inicio del teléfono celular.
         $this->dispatch('AppBadgeUpdated', count: $this->conteoNoLeidas);
     }
 
@@ -45,9 +42,7 @@ class CampanaNotificaciones extends Component
      */
     public function cargarNotificaciones(): void
     {
-        $this->notificaciones = auth()->user()
-            ->notifications()
-            ->latest()
+        $this->notificaciones = $this->notificacionesVigentes()
             ->take(10)
             ->get()
             ->map(function ($notificacion) {
@@ -70,20 +65,18 @@ class CampanaNotificaciones extends Component
      */
     public function marcarComoLeida(string $id): void
     {
-        $notificacion = auth()->user()->notifications()->find($id);
+        if (! Str::isUuid($id)) {
+            return;
+        }
 
-        if ($notificacion) {
-            $notificacion->markAsRead();
+        $notificacion = $this->notificacionesVigentes()->find($id);
+        $notificacion?->markAsRead();
+        $this->actualizarConteo();
+        $this->dispatch('notificaciones-actualizadas')->to(ListaNotificaciones::class);
 
-            // Si tiene URL, redirigir
-            $url = $notificacion->data['url'] ?? null;
-
-            $this->actualizarConteo();
-            $this->cargarNotificaciones();
-
-            if ($url) {
-                $this->redirect($url);
-            }
+        $url = $notificacion?->data['url'] ?? null;
+        if ($url) {
+            $this->redirect($url);
         }
     }
 
@@ -92,9 +85,9 @@ class CampanaNotificaciones extends Component
      */
     public function marcarTodasComoLeidas(): void
     {
-        auth()->user()->unreadNotifications->markAsRead();
-        $this->conteoNoLeidas = 0;
-        $this->cargarNotificaciones();
+        $this->notificacionesVigentes()->unread()->update(['read_at' => now()]);
+        $this->actualizarConteo();
+        $this->dispatch('notificaciones-actualizadas')->to(ListaNotificaciones::class);
     }
 
     /**
@@ -102,7 +95,6 @@ class CampanaNotificaciones extends Component
      */
     public function abrirDropdown(): void
     {
-        $this->cargarNotificaciones();
         $this->actualizarConteo();
     }
 

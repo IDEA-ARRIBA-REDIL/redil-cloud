@@ -370,15 +370,9 @@ $configData = Helper::appClasses();
 
           <div class="user-profile-header d-flex flex-row text-start mb-2 ">
             <div class="flex-grow-1 mt-n5 mx-auto text-start">
-              @if(! $persona->tieneFoto())
               <div class="avatar avatar-xl">
-                <span class="avatar-initial rounded-circle border border-3 border-white bg-info"> {{ $persona->inicialesNombre() }} </span>
+                <img src="{{ $persona->foto_url }}" alt="Foto de perfil" class="avatar-initial rounded-circle border border-3 border-white bg-info">
               </div>
-              @else
-              <div class="avatar avatar-xl">
-                <img src="{{ $persona->foto_url }}" alt="{{ $persona->foto }}" class="avatar-initial rounded-circle border border-3 border-white bg-info">
-              </div>
-              @endif
             </div>
           </div>
 

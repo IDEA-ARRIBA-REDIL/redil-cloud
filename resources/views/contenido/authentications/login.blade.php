@@ -409,7 +409,7 @@ $configData = Helper::appClasses();
             ">⬆️</div>
             <div>
                 <p style="font-weight:600;margin:0 0 2px;font-size:14px;">Paso 1: Toca el botón Compartir</p>
-                <p style="color:#888;font-size:13px;margin:0;">Es el ícono con una flecha hacia arriba en la barra inferior de Safari.</p>
+                <p style="color:#888;font-size:13px;margin:0;">Busca el ícono con una flecha hacia arriba en Safari o abre el menú de la página y elige Compartir.</p>
             </div>
         </div>
 
@@ -439,7 +439,7 @@ $configData = Helper::appClasses();
             ">✅</div>
             <div>
                 <p style="font-weight:600;margin:0 0 2px;font-size:14px;">Paso 3: Toca "Agregar"</p>
-                <p style="color:#888;font-size:13px;margin:0;">Confirma el nombre y toca Agregar. ¡Listo!</p>
+                <p style="color:#888;font-size:13px;margin:0;">Si aparece «Abrir como app web», actívalo. Luego toca Agregar.</p>
             </div>
         </div>
 
@@ -501,27 +501,11 @@ $configData = Helper::appClasses();
             return;
         }
 
-        // Android: disparar el install prompt
         if (deferredPrompt) {
-            deferredPrompt.prompt();
-            const { outcome } = await deferredPrompt.userChoice;
+            const eventoInstalacion = deferredPrompt;
             deferredPrompt = null;
-
-            // Si aceptó instalar, pedir permisos de notificación también
-            if (outcome === 'accepted' && 'Notification' in window && Notification.permission === 'default') {
-                setTimeout(async () => {
-                    await Notification.requestPermission();
-                }, 1500);
-            }
-
-            // Ocultar el botón
+            await eventoInstalacion.prompt();
             barraInstalar.style.setProperty('display', 'none');
-        } else {
-            // Si el prompt ya no está (fue instalado en otra sesión)
-            // Intentar pedir solo permisos de notificación
-            if ('Notification' in window && Notification.permission === 'default') {
-                await Notification.requestPermission();
-            }
         }
     }
 

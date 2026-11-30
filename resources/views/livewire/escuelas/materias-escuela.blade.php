@@ -7,10 +7,23 @@
                 <i class="ti ti-plus me-1"></i> Nueva materia
             </button>
         </div>
+        <div class="card mb-4">
+            <div class="card-body">
+                <label for="buscar-materia-{{ $escuelaId }}" class="form-label">Buscar por nombre</label>
+                <div class="input-group">
+                    <span class="input-group-text"><i class="ti ti-search" aria-hidden="true"></i></span>
+                    <input id="buscar-materia-{{ $escuelaId }}" type="search" class="form-control" maxlength="100"
+                        wire:model.live.debounce.300ms="buscarNombre" placeholder="Escribe el nombre de una materia…">
+                    <button type="button" class="btn btn-outline-secondary" wire:click="limpiarBusqueda">Limpiar</button>
+                </div>
+                <small class="text-muted d-block mt-2">Ordenadas por orden de menor a mayor.</small>
+                <span class="small text-muted" wire:loading wire:target="buscarNombre,limpiarBusqueda" role="status">Buscando materias…</span>
+            </div>
+        </div>
         <!-- Listado de Materias -->
         <div class="row">
             @forelse($materias as $materia)
-                <div class="col-12 col-xl-4 col-md-6 mb-4">
+                <div class="col-12 col-xl-4 col-md-6 mb-4" wire:key="materia-{{ $materia->id }}">
                     <div class="card">
                         <div class="card-header">
                             <div class="d-flex align-items-start justify-content-between">
@@ -59,7 +72,7 @@
             @empty
                 <div class="col-12">
                     <div class="alert alert-info">
-                        No hay materias registradas para esta escuela.
+                        {{ trim($buscarNombre) !== '' ? 'No se encontraron materias con ese nombre.' : 'No hay materias registradas para esta escuela.' }}
                     </div>
                 </div>
             @endforelse

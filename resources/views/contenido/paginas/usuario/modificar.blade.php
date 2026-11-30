@@ -147,11 +147,11 @@ $configData = Helper::appClasses();
 <script type="module">
   $('.selectorGenero').on('change', function(event) {
     if ($("#imagen-recortada").val() == "") {
-      @if($usuario->foto == 'default-m.png' || $usuario->foto == 'default-f.png')
+      @if(! $usuario->tieneFoto())
       if ($(this).val() == 1) {
-        $("#preview-foto").attr("src", "{{ Storage::disk('global_media')->url('personas/default-f.png') }}");
+        $("#preview-foto").attr("src", "{{ \App\Models\User::avatarPredeterminadoUrl(1, $usuario->getKey()) }}");
       } else {
-        $("#preview-foto").attr("src", "{{ Storage::disk('global_media')->url('personas/default-m.png') }}");
+        $("#preview-foto").attr("src", "{{ \App\Models\User::avatarPredeterminadoUrl(0, $usuario->getKey()) }}");
       }
       @endif
     }

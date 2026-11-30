@@ -39,6 +39,21 @@
     </div>
     <!-- /botonera -->
 
+    <form method="GET" action="{{ route('escuelas.materias', $escuela) }}" class="card mb-4">
+        <div class="card-body">
+            <label for="buscar-materia-nombre" class="form-label">Buscar por nombre</label>
+            <div class="d-flex flex-wrap gap-2">
+                <input id="buscar-materia-nombre" name="buscarNombre" type="search" maxlength="100"
+                    class="form-control flex-grow-1 w-auto" value="{{ old('buscarNombre', $buscarNombre) }}"
+                    placeholder="Escribe el nombre de una materia…">
+                <button type="submit" class="btn btn-primary rounded-pill"><i class="ti ti-search me-1" aria-hidden="true"></i> Buscar</button>
+                <a href="{{ route('escuelas.materias', $escuela) }}" class="btn btn-outline-secondary rounded-pill">Limpiar</a>
+            </div>
+            @error('buscarNombre') <div class="text-danger small mt-2">{{ $message }}</div> @enderror
+            <small class="text-muted d-block mt-2">Ordenadas por orden de menor a mayor.</small>
+        </div>
+    </form>
+
     <div id="formActualizarEscuela" class="row">
 
         <!-- Sección de Materias -->
@@ -156,7 +171,7 @@
                 @empty
                     <div class="col-12">
                         <div class="alert alert-info">
-                            No hay materias registradas para esta escuela
+                            {{ $buscarNombre !== '' ? 'No se encontraron materias con ese nombre.' : 'No hay materias registradas para esta escuela.' }}
                         </div>
                     </div>
                 @endforelse

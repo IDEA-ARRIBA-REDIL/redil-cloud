@@ -2,12 +2,16 @@
 
 namespace App\Livewire\Notificaciones;
 
+use App\Traits\ConsultaNotificaciones;
+use Illuminate\Support\Str;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithPagination;
 
+#[On('notificaciones-actualizadas')]
 class ListaNotificaciones extends Component
 {
-    use WithPagination;
+    use ConsultaNotificaciones, WithPagination;
 
     public string $filtro = 'todas';
 
@@ -25,10 +29,15 @@ class ListaNotificaciones extends Component
      */
     public function marcarComoLeida(string $id): void
     {
-        $notificacion = auth()->user()->notifications()->find($id);
+        if (! Str::isUuid($id)) {
+            return;
+        }
+
+        $notificacion = $this->notificacionesVigentes()->find($id);
 
         if ($notificacion) {
             $notificacion->markAsRead();
+            $this->dispatch('notificaciones-actualizadas')->to(CampanaNotificaciones::class);
 
             // Si tiene URL, redirigir
             $url = $notificacion->data['url'] ?? null;
@@ -43,7 +52,8 @@ class ListaNotificaciones extends Component
      */
     public function marcarTodasComoLeidas(): void
     {
-        auth()->user()->unreadNotifications->markAsRead();
+        $this->notificacionesVigentes()->unread()->update(['read_at' => now()]);
+        $this->dispatch('notificaciones-actualizadas')->to(CampanaNotificaciones::class);
     }
 
     /**
@@ -51,7 +61,12 @@ class ListaNotificaciones extends Component
      */
     public function eliminar(string $id): void
     {
-        auth()->user()->notifications()->where('id', $id)->delete();
+        if (! Str::isUuid($id)) {
+            return;
+        }
+
+        $this->notificacionesVigentes()->whereKey($id)->delete();
+        $this->dispatch('notificaciones-actualizadas')->to(CampanaNotificaciones::class);
     }
 
     /**
@@ -59,18 +74,13 @@ class ListaNotificaciones extends Component
      */
     public function eliminarLeidas(): void
     {
-        auth()->user()->readNotifications()->delete();
+        $this->notificacionesVigentes()->read()->delete();
+        $this->dispatch('notificaciones-actualizadas')->to(CampanaNotificaciones::class);
     }
 
     public function render(): \Illuminate\Contracts\View\View
     {
-        $query = auth()->user()->notifications()->latest()
-            ->where(function ($q) {
-                // Excluir notificaciones expiradas — cast a jsonb requerido en PostgreSQL
-                // porque la columna data es text, no jsonb nativo
-                $q->whereRaw("(data::jsonb)->>'expira_en' IS NULL")
-                    ->orWhereRaw("((data::jsonb)->>'expira_en')::timestamptz > NOW()");
-            });
+        $query = $this->notificacionesVigentes();
 
         if ($this->filtro === 'no-leidas') {
             $query->whereNull('read_at');
@@ -79,7 +89,7 @@ class ListaNotificaciones extends Component
         }
 
         $notificaciones = $query->paginate(15);
-        $conteoNoLeidas = auth()->user()->unreadNotifications()->count();
+        $conteoNoLeidas = $this->notificacionesVigentes()->unread()->count();
 
         return view('livewire.notificaciones.lista-notificaciones', [
             'notificaciones' => $notificaciones,

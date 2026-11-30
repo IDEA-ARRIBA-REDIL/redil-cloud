@@ -72,7 +72,7 @@ class LoginRequest extends FormRequest
             RateLimiter::clear($this->throttleKey());
 
             // Enviamos un mensaje a la sesión tipo 'danger' que sí permite renderizar enlaces HTML gracias a {!! !!} en status-msn.blade.php
-            session()->flash('danger', 'Esta cuenta ha sido dada de baja. Para reactivarla haz clic <a href="'.route('auth.reactivar', ['email' => $usuario->email]).'"><b>aquí</b></a>.');
+            session()->flash('danger', 'Esta cuenta ha sido dada de baja. Para reactivarla haz clic <a class="text-white " href="'.route('auth.reactivar', ['email' => $usuario->email]).'"><b>aquí</b></a>.');
 
             // Lanzamos un error genérico en el input para detener el flujo de validación.
             throw ValidationException::withMessages([

@@ -29,10 +29,14 @@ class NotificacionService
 
         // 1. Obtener la configuración del tipo de notificación
         $config = TipoNotificacion::where('slug', $slug)->first();
+        if ($config === null && $slug === TipoNotificacion::CREAR_PERSONA) {
+            $config = TipoNotificacion::where('slug', TipoNotificacion::CREAR_PERSONA_LEGADO)->first();
+        }
 
         // 2. Si no existe o está desactivada, salimos
         if (! $config || ! $config->activo) {
             \Illuminate\Support\Facades\Log::warning("Notificación '{$slug}' abortada: No existe en la base de datos o está inactiva.");
+
             return false;
         }
 

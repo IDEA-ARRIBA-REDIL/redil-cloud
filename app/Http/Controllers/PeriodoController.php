@@ -455,7 +455,9 @@ class PeriodoController extends Controller
         // --- FIN DE LÓGICA DE FILTRADO ---
 
         // Ordenar y paginar
-        $periodos = $queryPeriodos->orderBy('fecha_inicio', 'desc')->paginate(15);
+        $periodos = $queryPeriodos->orderBy('estado', 'desc')
+            ->orderBy('id')
+            ->paginate(15);
 
         return view('contenido.paginas.escuelas.periodos.gestionar-periodos', [
             'configuracion' => $configuracion,

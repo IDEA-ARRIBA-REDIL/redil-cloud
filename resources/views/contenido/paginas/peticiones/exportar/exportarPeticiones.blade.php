@@ -16,61 +16,69 @@ border: 1px solid blue;
 
     @foreach($peticiones as $peticion)
       <tr>
-        @if($camposPeticiones->where('value', 'nombre_solicitante')->count() > 0)
-        <td>{{ $peticion->nombre_solicitante }}</td>
-        @endif
+        @foreach($camposPeticiones as $campo)
+          @switch($campo->value)
+            @case('nombre_solicitante')
+              <td>{{ $peticion->nombre_solicitante }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'email_solicitante')->count() > 0)
-        <td>{{ $peticion->email_solicitante }}</td>
-        @endif
+            @case('email_solicitante')
+              <td>{{ $peticion->email_solicitante }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'telefono_solicitante')->count() > 0)
-        <td>{{ $peticion->telefono_solicitante }}</td>
-        @endif
+            @case('telefono_solicitante')
+              <td>{{ $peticion->telefono_solicitante }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'genero_solicitante')->count() > 0)
-        <td>{{ $peticion->genero_solicitante }}</td>
-        @endif
+            @case('genero_solicitante')
+              <td>{{ $peticion->genero_solicitante }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'pais_id')->count() > 0)
-        <td>{{ $peticion->paisNombre }}</td>
-        @endif
+            @case('pais_id')
+              <td>{{ $peticion->paisNombre }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'ciudad')->count() > 0)
-        <td>{{ $peticion->ciudad ?? 'Sin dato' }}</td>
-        @endif
+            @case('autor_creacion_id')
+              <td>{{ $peticion->usuarioCreacion }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'autor_creacion_id')->count() > 0)
-        <td>{{ $peticion->usuarioCreacion }}</td>
-        @endif
+            @case('asignado_a')
+              <td>{{ $peticion->asignado_a }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'asignado_a')->count() > 0)
-        <td>{{ $peticion->asignado_a }}</td>
-        @endif
+            @case('tipo_peticion_id')
+              <td>{{ $peticion->tipoPeticion->nombre ?? 'Sin especificar' }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'tipo_peticion_id')->count() > 0)
-        <td>{{ $peticion->tipoPeticion->nombre ?? 'Sin especificar' }}</td>
-        @endif
+            @case('estado')
+              <td>{{ $peticion->estado }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'estado')->count() > 0)
-        <td>{{ $peticion->estado }}</td>
-        @endif
+            @case('descripcion')
+              <td>{{ $peticion->descripcion }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'descripcion')->count() > 0)
-        <td>{{ $peticion->descripcion }}</td>
-        @endif
+            @case('fecha')
+              <td>{{ $peticion->fecha }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'fecha')->count() > 0)
-        <td>{{ $peticion->fecha }}</td>
-        @endif
+            @case('ciudad')
+              <td>{{ $peticion->ciudad ?? 'Sin dato' }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'formulario_usuario_id')->count() > 0)
-        <td>{{ $peticion->formularioUsuario ? ($peticion->formularioUsuario->titulo ?? $peticion->formularioUsuario->nombre) : 'N/A' }}</td>
-        @endif
+            @case('formulario_usuario_id')
+              <td>{{ $peticion->formularioUsuario ? ($peticion->formularioUsuario->titulo ?? $peticion->formularioUsuario->nombre) : 'N/A' }}</td>
+              @break
 
-        @if($camposPeticiones->where('value', 'desea_pertenecer_iglesia')->count() > 0)
-        <td>{{ empty($peticion->user_id) ? ($peticion->desea_pertenecer_iglesia ? 'Sí' : 'No') : 'N/A' }}</td>
-        @endif
+            @case('desea_pertenecer_iglesia')
+              <td>{{ empty($peticion->user_id) ? ($peticion->desea_pertenecer_iglesia ? 'Sí' : 'No') : 'N/A' }}</td>
+              @break
+
+            @case('sede_id')
+              <td>{{ $peticion->nombreSede ?? 'N/A' }}</td>
+              @break
+          @endswitch
+        @endforeach
       </tr>
     @endforeach
     </tbody>

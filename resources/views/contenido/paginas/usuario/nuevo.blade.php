@@ -162,9 +162,9 @@ $configData = Helper::appClasses();
   $('.selectorGenero').on('change', function(event) {
     if ($("#imagen-recortada").val() == "") {
       if ($(this).val() == 1) {
-        $("#preview-foto").attr("src", "{{ Storage::disk('global_media')->url('personas/default-f.png') }}");
+        $("#preview-foto").attr("src", "{{ \App\Models\User::avatarPredeterminadoUrl(1) }}");
       } else {
-        $("#preview-foto").attr("src", "{{ Storage::disk('global_media')->url('personas/default-m.png') }}");
+        $("#preview-foto").attr("src", "{{ \App\Models\User::avatarPredeterminadoUrl(0) }}");
       }
     }
   });
@@ -366,7 +366,7 @@ $configData = Helper::appClasses();
               @if($campo->nombre_bd == "foto")
               <div class="col-12 mb-3">
                   <div class="avatar avatar-xxl">
-                    <img id="preview-foto"  src="{{ Storage::disk('global_media')->url('personas/default-m.png') }}" alt="Foto de perfil" class="cropped-img  avatar-initial rounded-circle border border-5 border-white bg-info">
+                    <img id="preview-foto"  src="{{ \App\Models\User::avatarPredeterminadoUrl(0) }}" alt="Foto de perfil" class="cropped-img  avatar-initial rounded-circle border border-5 border-white bg-info">
                     <button class="btn btn-sm rounded-pill btn-icon btn-primary waves-effect waves-light position-absolute bottom-0 end-0 mb-2 mr-2" data-bs-toggle="modal" data-bs-target="#modalFoto"><i class="ti ti-camera"></i></button>
                   </div>
                   <input class="form-control d-none" type="text" value="{{ old('foto') }}" id="imagen-recortada" name="{{ $campo->name_id }}">

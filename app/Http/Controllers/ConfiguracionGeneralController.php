@@ -7,6 +7,7 @@ use App\Models\Configuracion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ConfiguracionGeneralController extends Controller
@@ -176,7 +177,31 @@ class ConfiguracionGeneralController extends Controller
             $datos['dias_plazo_reporte_grupo'] = null;
         }
 
-        $configuracion->update($datos);
+        $imagenNueva = null;
+        $imagenAnterior = $configuracion->imagen_bienvenida_tiempo_con_dios;
+        if ($request->hasFile('imagenBienvenidaTiempoConDios')) {
+            $imagenNueva = $request->file('imagenBienvenidaTiempoConDios')->store('img/tiempo-con-dios/bienvenida', 'public');
+            if ($imagenNueva === false) {
+                throw ValidationException::withMessages([
+                    'imagenBienvenidaTiempoConDios' => 'No se pudo guardar la imagen. Inténtalo nuevamente.',
+                ]);
+            }
+            $datos['imagen_bienvenida_tiempo_con_dios'] = $imagenNueva;
+        }
+
+        try {
+            $configuracion->update($datos);
+        } catch (\Throwable $exception) {
+            if ($imagenNueva) {
+                Storage::disk('public')->delete($imagenNueva);
+            }
+
+            throw $exception;
+        }
+
+        if ($imagenNueva && $imagenAnterior && str_starts_with($imagenAnterior, 'img/tiempo-con-dios/bienvenida/')) {
+            Storage::disk('public')->delete($imagenAnterior);
+        }
         Cache::forget('configuracion_global');
 
         return redirect()->back()->with('success', 'Configuración actualizada correctamente.');

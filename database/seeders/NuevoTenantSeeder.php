@@ -41,6 +41,8 @@ class NuevoTenantSeeder extends Seeder
         $this->callWith(PermisoSeeder::class, ['importarJson' => false]);
         $superAdmin = Role::findByName('Super Administrador Prueba', 'web');
         $superAdmin->syncPermissions(Permission::query()->where('guard_name', 'web')->get());
+        $this->call(AgregarPermisoGestionRuedaDeLaVidaSeeder::class);
+        $this->call(AgregarPermisoGestionMenuPrincipalSeeder::class);
         $pastorRole = Role::findByName('Pastor Prueba', 'web');
         $pastorRole->update(['dependiente' => true]);
 

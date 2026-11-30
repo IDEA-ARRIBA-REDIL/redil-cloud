@@ -29,6 +29,30 @@
 
 
 <style>
+  #accordionEscuelas .historial-requisito {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid #d8cff5;
+    border-radius: 999px;
+    background-color: #f0ebff !important;
+    color: #49328a !important;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  #accordionEscuelas .historial-requisito--opcional {
+    border-color: #d5dce5;
+    background-color: #f1f4f8 !important;
+    color: #3f4c60 !important;
+  }
+  #accordionEscuelas .historial-item-titulo {
+    flex: 1 1 160px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .shadow-hover:hover {
     box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.1) !important;
     transform: translateY(-2px);
@@ -227,20 +251,11 @@
         </div>
         <div class="user-profile-header d-flex flex-column flex-md-row text-md-start text-center mb-8 mx-5">
           <div class="flex-shrink-0 mt-n5 mx-md-0 mx-auto">
-            @if($usuario->foto == "default-m.png" || $usuario->foto == "default-f.png")
             <div class="avatar avatar-xxl">
-              <span class="avatar-initial rounded-circle border border-5 border-white bg-info"> {{ $usuario->inicialesNombre() }} </span>
+              <img src="{{ $usuario->foto_url }}" alt="Foto de perfil" class="avatar-initial rounded-circle border border-5 border-white bg-info">
               @if( $usuario->id == auth()->user()->id )
                 <button class="btn btn-sm rounded-pill btn-icon btn-secondary waves-effect waves-light position-absolute bottom-0 end-0 mb-2 mr-2" data-bs-toggle="modal" data-bs-target="#modalFoto"><i class="ti ti-camera"></i></button>
-              @endif
-            </div>
-            @else
-            <div class="avatar avatar-xxl">
-              <img src="{{ $usuario->foto_url }}" alt="{{ $usuario->foto }}" class="avatar-initial rounded-circle border border-5 border-white bg-info">
-              @if( $usuario->id == auth()->user()->id )
-                <button class="btn btn-sm rounded-pill btn-icon btn-secondary waves-effect waves-light position-absolute bottom-0 end-0 mb-2 mr-2" data-bs-toggle="modal" data-bs-target="#modalFoto"><i class="ti ti-camera"></i></button>
-              @endif
-            </div>
+             </div>
              @endif
           </div>
 
@@ -493,16 +508,16 @@
                 <div class="row g-3">
                   @forelse($items as $item)
                     <div class="col-12 col-xl-4 col-md-6 mb-4">
-                        <div class="h-100 card border shadow">
+                        <div class="h-100 card border shadow-sm rounded-3">
                             <div class="card-header">
-                                <div class="d-flex align-items-start justify-content-between">
-                                    <div class="d-flex align-items-center">
+                                <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+                                    <div class="historial-item-titulo">
                                         <h5 class="mb-0 fw-semibold text-black lh-sm">{{ $item->nombre }}</h5>
                                     </div>
                                     @if($item->caracter_obligatorio)
-                                        <span class="badge bg-primary text-white rounded-pill px-3 py-1 fw-semibold">{{ $escuela->es_por_niveles ? 'Obligatorio' : 'Obligatoria' }}</span>
+                                        <span class="historial-requisito">{{ $escuela->es_por_niveles ? 'Obligatorio' : 'Obligatoria' }}</span>
                                     @else
-                                        <span class="badge bg-info text-white rounded-pill px-3 py-1 fw-semibold">{{ $escuela->es_por_niveles ? 'Opcional' : 'Opcional' }}</span>
+                                        <span class="historial-requisito historial-requisito--opcional">Opcional</span>
                                     @endif
                                 </div>
 

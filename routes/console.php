@@ -15,6 +15,8 @@ Schedule::command('pagos:verificar-zonapagos')
 
 Schedule::command('reportes:notificar-pendientes')->everyThirtyMinutes();
 
+Schedule::command('notificaciones:cumpleanos')->dailyAt('08:00')->timezone('America/Bogota')->withoutOverlapping();
+
 Schedule::command('licenses:check-expiry')->dailyAt('01:00')->withoutOverlapping()->onOneServer();
 
 // Sincronización del árbol jerárquico de grupos (cada noche a las 02:00 AM)

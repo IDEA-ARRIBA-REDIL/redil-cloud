@@ -132,12 +132,14 @@
                                                     title="Editar">
                                                 <i class="ti ti-pencil"></i>
                                             </button>
+                                            @unless(isset(\App\Models\TipoNotificacion::ALCANCES_CUMPLEANOS[$tipo->slug]))
                                             <button wire:click="eliminar({{ $tipo->id }})"
                                                     wire:confirm="¿Eliminar este tipo de notificación? Esta acción no se puede deshacer."
                                                     class="btn btn-sm btn-icon btn-label-danger rounded-circle"
                                                     title="Eliminar">
                                                 <i class="ti ti-trash"></i>
                                             </button>
+                                            @endunless
                                         </div>
                                     </td>
                                 </tr>
@@ -192,6 +194,7 @@
                                 <option value="Publicaciones">Publicaciones</option>
                                 <option value="Escuelas">Escuelas</option>
                                 <option value="Actividades">Actividades</option>
+                                <option value="Cumpleaños">Cumpleaños</option>
                             </select>
                             @error('modulo') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         </div>
@@ -200,6 +203,7 @@
                         <div class="col-12">
                             <label class="form-label fw-semibold small">Slug <span class="text-danger">*</span></label>
                             <input wire:model="slug"
+                                   @readonly($editandoId && isset(\App\Models\TipoNotificacion::ALCANCES_CUMPLEANOS[$slug]))
                                    type="text"
                                    class="form-control font-monospace @error('slug') is-invalid @enderror"
                                    placeholder="Ej: grupo_reporte_creado">
@@ -239,6 +243,7 @@
                                                type="checkbox"
                                                id="alcance_{{ $valor }}"
                                                wire:model="alcance"
+                                               @disabled($editandoId && isset(\App\Models\TipoNotificacion::ALCANCES_CUMPLEANOS[$slug]))
                                                value="{{ $valor }}">
                                         <label class="form-check-label small" for="alcance_{{ $valor }}">
                                             {{ $etiqueta }}

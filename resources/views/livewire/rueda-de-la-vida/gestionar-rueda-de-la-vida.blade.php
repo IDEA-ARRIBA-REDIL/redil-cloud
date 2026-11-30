@@ -108,9 +108,10 @@
                     <button
                       type="button"
                       class="btn btn-sm btn-icon btn-label-danger rounded-pill"
-                      onclick="confirmarEliminarSeccion({{ $seccion->id }}, '{{ addslashes($seccion->nombre_seccion) }}')"
-                      title="Eliminar área">
-                      <i class="ti ti-trash"></i>
+                      data-nombre="{{ $seccion->nombre_seccion }}"
+                      onclick="confirmarEliminarSeccion({{ $seccion->id }}, this.dataset.nombre)"
+                      title="Archivar área">
+                      <i class="ti ti-archive"></i>
                     </button>
 
                     {{-- Desplegar / Colapsar hábitos --}}
@@ -213,9 +214,10 @@
                                 <button
                                   type="button"
                                   class="btn btn-xs btn-icon btn-label-danger rounded-circle"
-                                  onclick="confirmarEliminarCampo({{ $campo->id }}, '{{ addslashes($campo->nombre ?: 'Campo abierto') }}')"
-                                  title="Eliminar hábito">
-                                  <i class="ti ti-trash"></i>
+                                  data-nombre="{{ $campo->nombre ?: 'Campo abierto' }}"
+                                  onclick="confirmarEliminarCampo({{ $campo->id }}, this.dataset.nombre)"
+                                  title="Archivar pregunta">
+                                  <i class="ti ti-archive"></i>
                                 </button>
                               </td>
                             </tr>
@@ -584,11 +586,11 @@
   // Funciones de confirmación con SweetAlert2
   window.confirmarEliminarSeccion = function(seccionId, nombreSeccion) {
     Swal.fire({
-      title: '¿Eliminar área de vida?',
-      text: `Se eliminará "${nombreSeccion}" y todos sus hábitos asociados.`,
+      title: '¿Archivar área de vida?',
+      text: `"${nombreSeccion}" y sus preguntas dejarán de aparecer en evaluaciones nuevas.`,
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonText: 'Sí, eliminar',
+      confirmButtonText: 'Archivar',
       cancelButtonText: 'Cancelar',
       customClass: {
         confirmButton: 'btn btn-danger rounded-pill px-4 me-2',
@@ -604,11 +606,11 @@
 
   window.confirmarEliminarCampo = function(campoId, nombreCampo) {
     Swal.fire({
-      title: '¿Eliminar hábito?',
-      text: `Se eliminará el hábito "${nombreCampo}".`,
+      title: '¿Archivar pregunta?',
+      text: `"${nombreCampo}" dejará de aparecer en evaluaciones nuevas.`,
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonText: 'Sí, eliminar',
+      confirmButtonText: 'Archivar',
       cancelButtonText: 'Cancelar',
       customClass: {
         confirmButton: 'btn btn-danger rounded-pill px-4 me-2',

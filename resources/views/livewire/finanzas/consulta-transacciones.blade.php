@@ -53,6 +53,15 @@
                 <div class="card-body">
                     <form wire:submit="filtrar" class="row g-3 align-items-end">
                         <div class="col-12 col-lg-6">
+                            <label for="sap-estado-pago" class="form-label">Estado del pago</label>
+                            <select id="sap-estado-pago" class="form-select" wire:model="estadoPagoFiltro">
+                                <option value="todos">Todos los estados</option>
+                                <option value="aprobados">Aprobados</option>
+                                <option value="no_aprobados">No aprobados</option>
+                            </select>
+                            @error('estadoPagoFiltro') <div class="text-danger small">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="col-12 col-lg-6">
                             <label for="sap-metodo-pago" class="form-label">Método de pago</label>
                             <div wire:ignore x-data x-init="$nextTick(() => window.initConsultaSapSelect2($refs.select, $wire, 'metodoPagoIds', 'Todos los métodos'))">
                                 <select id="sap-metodo-pago" x-ref="select" class="form-select" multiple>
@@ -72,6 +81,17 @@
                                     <option value="51">Tarjeta (51)</option>
                                 </select>
                             </div>
+                        </div>
+                        <div class="col-12 col-lg-6">
+                            <label for="sap-destinatario" class="form-label">Destinatario</label>
+                            <div wire:ignore x-data x-init="$nextTick(() => window.initConsultaSapSelect2($refs.select, $wire, 'destinatarioIds', 'Todos los destinatarios'))">
+                                <select id="sap-destinatario" x-ref="select" class="form-select" multiple>
+                                    @foreach ($destinatarios as $destinatario)
+                                        <option value="{{ $destinatario->id }}">{{ $destinatario->nombre }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            @error('destinatarioIds.*') <div class="text-danger small">{{ $message }}</div> @enderror
                         </div>
                         @if ($tipoIngreso !== 'ofrenda')
                             <div class="col-12 col-lg-6">
@@ -101,7 +121,7 @@
                             </button>
                         </div>
                     </form>
-                    @foreach (['metodoPagoIds', 'formasPago', 'actividadIds', 'puntoPagoIds'] as $campo)
+                    @foreach (['metodoPagoIds', 'formasPago', 'actividadIds', 'puntoPagoIds', 'destinatarioIds'] as $campo)
                         @error($campo) <div class="text-danger small mt-2">{{ $message }}</div> @enderror
                     @endforeach
                 </div>
@@ -142,7 +162,7 @@
             <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
                 <div>
                     <h5 class="card-title mb-1 fw-semibold"><i class="ti ti-download me-2 text-primary"></i>Exportar resultados</h5>
-                    <small class="text-muted">El Excel contiene la consulta filtrada. Los TXT son un borrador para comparar con Visión.</small>
+                    <small class="text-muted">El Excel contiene la consulta filtrada. El borrador de SAP solo incluye pagos aprobados.</small>
                 </div>
                 <div class="d-flex flex-wrap gap-2">
                     <button type="button" class="btn btn-success rounded-pill" wire:click="exportarExcel" wire:loading.attr="disabled" wire:target="exportarExcel">
@@ -182,25 +202,39 @@
             <div class="card-body p-0">
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light"><tr><th>Fecha</th><th>Origen</th><th>ID</th><th>Referencia</th><th>Persona</th><th>Identificación</th><th>Concepto</th><th>Método</th><th>Forma</th><th>Punto de pago</th><th>Estado</th><th class="text-end">Valor</th></tr></thead>
+                        <thead class="table-light">
+                            <tr>
+                                <th>Fecha</th><th>Origen</th><th>ID</th><th>Estado</th><th class="text-end">Pago</th>
+                                <th>Referencia</th><th>Persona</th><th>Identificación</th><th>Concepto</th>
+                                <th>Destinatario</th><th>Método</th><th>Forma</th><th>Punto de pago</th>
+                            </tr>
+                        </thead>
                         <tbody>
                             @forelse ($movimientos as $movimiento)
                                 <tr wire:key="{{ $movimiento->origen }}-{{ $movimiento->id }}">
                                     <td>{{ $movimiento->fecha }}</td>
                                     <td><span class="badge {{ $movimiento->origen === 'ofrenda' ? 'bg-label-success' : 'bg-label-primary' }} rounded-pill">{{ $movimiento->origen === 'ofrenda' ? 'Ofrenda' : 'Actividad' }}</span></td>
                                     <td>{{ $movimiento->id }}</td>
+                                    <td>
+                                        <span @class([
+                                            'badge rounded-pill',
+                                            'bg-label-success' => $movimiento->pago_aprobado,
+                                            'bg-label-danger' => in_array($movimiento->estado, ['Eliminado', 'Anulado'], true),
+                                            'bg-label-secondary' => ! $movimiento->pago_aprobado && ! in_array($movimiento->estado, ['Eliminado', 'Anulado'], true),
+                                        ])>{{ $movimiento->estado ?: 'Sin estado' }}</span>
+                                    </td>
+                                    <td class="text-end fw-semibold text-nowrap">${{ number_format((float) $movimiento->valor, 2, ',', '.') }}</td>
                                     <td>{{ $movimiento->referencia ?: '—' }}</td>
                                     <td>{{ $movimiento->persona ?: '—' }}</td>
                                     <td>{{ $movimiento->identificacion ?: '—' }}</td>
                                     <td class="fw-semibold">{{ $movimiento->concepto ?: '—' }}</td>
+                                    <td>{{ $movimiento->destinatario ?: 'Sin destinatario' }}</td>
                                     <td>{{ $movimiento->metodo_pago ?: '—' }}</td>
                                     <td>{{ match ((int) $movimiento->int_id_forma_pago) { 29 => 'PSE', 32, 51 => 'Tarjeta', default => $movimiento->int_id_forma_pago ?: 'Sin código' } }}</td>
                                     <td>{{ $movimiento->punto_pago ?: '—' }}</td>
-                                    <td><span class="badge {{ $movimiento->estado === 'Eliminado' ? 'bg-label-danger' : 'bg-label-secondary' }} rounded-pill">{{ $movimiento->estado ?: '—' }}</span></td>
-                                    <td class="text-end fw-semibold text-nowrap">${{ number_format((float) $movimiento->valor, 2, ',', '.') }}</td>
                                 </tr>
                             @empty
-                                <tr><td colspan="12" class="text-center text-muted py-5"><i class="ti ti-info-circle fs-3 d-block mb-2"></i>No hay transacciones para estos filtros.</td></tr>
+                                <tr><td colspan="13" class="text-center text-muted py-5"><i class="ti ti-info-circle fs-3 d-block mb-2"></i>No hay transacciones para estos filtros.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

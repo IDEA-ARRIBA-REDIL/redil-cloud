@@ -203,7 +203,7 @@ $configData = Helper::appClasses();
                   <p class="text-black my-3 fs-6">{{$seccion->subtitulo}}</p>
 
 
-                  @foreach ($seccion->campos()->orderBy('orden','asc')->get() as $campo)
+                  @foreach ($seccion->camposActivos()->get() as $campo)
 
                     @if($campo->tipo->id == 1)
                     <div class="{{ $campo->class }}">

@@ -1,138 +1,242 @@
-/**
- * PWA Push Notifications Manager - REDIL CLOUD
- * Gestiona los permisos y la suscripción al servicio de notificaciones Push.
- */
-
 const PwaPush = {
-  // Llave pública VAPID (se inyectará desde el layout)
-  publicKey: window.VAPID_PUBLIC_KEY || null,
+  preferenceKey: 'redil:push-disabled',
+  disabledInMemory: false,
 
-  /**
-   * Inicializa el sistema de suscripción.
-   */
   async init() {
-    console.log('[PWA-Push] init() - Notification.permission:', Notification.permission);
-    console.log('[PWA-Push] serviceWorker in navigator:', 'serviceWorker' in navigator);
-    console.log('[PWA-Push] PushManager in window:', 'PushManager' in window);
-    console.log('[PWA-Push] VAPID_PUBLIC_KEY:', this.publicKey ? 'PRESENTE' : 'FALTANTE');
+    const isMobile = window.innerWidth < 900;
+    const panels = Array.from(document.querySelectorAll('[data-push-panel]'))
+      .filter(panel => isMobile || !panel.hasAttribute('data-push-mobile'));
+    const blockedBanner = isMobile ? document.querySelector('[data-push-blocked]') : null;
+    const statusMessages = {
+      pending: 'Activando alertas…',
+      disabling: 'Desactivando alertas…',
+      active: 'Alertas activadas en este dispositivo.',
+      disabled: 'Alertas desactivadas en este dispositivo.',
+      denied: 'Permite las notificaciones en los ajustes del dispositivo.',
+      configuration: 'Las alertas push todavía no están configuradas en este entorno.',
+      unsupported: 'Abre la app desde su ícono de inicio en un dispositivo compatible para activar las alertas.',
+      failed: 'No se pudo registrar este dispositivo. Inténtalo de nuevo.',
+      'sync-failed': 'No se pudo confirmar el registro. Puedes reintentar o desactivar las alertas.',
+      'deactivate-failed': 'No se pudo completar la desactivación. Inténtalo de nuevo.',
+    };
 
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      console.warn('[PWA-Push] Este navegador no soporta notificaciones Push.');
+    const render = (state, message = '') => {
+      for (const panel of panels) {
+        const button = panel.querySelector('[data-push-activate]');
+        const deactivateButton = panel.querySelector('[data-push-deactivate]');
+        const feedback = panel.querySelector('[data-push-status]');
+        const pending = state === 'pending' || state === 'disabling';
+
+        panel.hidden = panel.dataset.pushDismissed === 'true'
+          || (['denied', 'disabled', 'disabling', 'deactivate-failed'].includes(state) && !deactivateButton)
+          || (state === 'active' && !deactivateButton && !message);
+        button.hidden = ['active', 'denied', 'disabling', 'deactivate-failed', 'configuration', 'unsupported'].includes(state);
+        button.disabled = pending;
+        if (deactivateButton) {
+          deactivateButton.hidden = !['active', 'sync-failed', 'disabling', 'deactivate-failed'].includes(state);
+          deactivateButton.disabled = pending;
+        }
+        feedback.textContent = message;
+        feedback.hidden = !message;
+      }
+
+      if (blockedBanner) {
+        blockedBanner.hidden = state !== 'denied' || blockedBanner.dataset.pushDismissed === 'true';
+      }
+    };
+
+    const update = (state, message = '') => {
+      render(state, message);
+      if (state === 'active' || state === 'disabled' || this.isDisabled()) {
+        const event = state === 'active' ? 'redil:push-activated' : 'redil:push-deactivated';
+        window.dispatchEvent(new Event(event));
+      }
+    };
+
+    for (const panel of [...panels, blockedBanner].filter(Boolean)) {
+      panel.querySelector('[data-push-dismiss]')?.addEventListener('click', () => {
+        panel.dataset.pushDismissed = 'true';
+        panel.hidden = true;
+      });
+    }
+
+    if (!window.VAPID_PUBLIC_KEY) {
+      render('configuration', statusMessages.configuration);
       return;
     }
 
-    if (this.publicKey) {
-      console.log('[PWA-Push] VAPID_PUBLIC_KEY:', this.publicKey.substring(0, 20) + '...');
+    if (!window.Notification || !window.PushManager || !navigator.serviceWorker) {
+      render('unsupported', statusMessages.unsupported);
+      return;
     }
+
+    for (const panel of panels) {
+      panel.querySelector('[data-push-activate]').addEventListener('click', async () => {
+        render('pending', statusMessages.pending);
+        const state = await this.activate();
+        update(state, statusMessages[state]);
+      });
+      panel.querySelector('[data-push-deactivate]')?.addEventListener('click', async () => {
+        render('disabling', statusMessages.disabling);
+        const state = await this.deactivate();
+        update(state, statusMessages[state]);
+      });
+    }
+
+    window.addEventListener('storage', event => {
+      if (event.key === this.preferenceKey) {
+        this.disabledInMemory = event.newValue === '1';
+        if (this.disabledInMemory) {
+          update('disabled');
+        } else if (Notification.permission === 'granted') {
+          update('active');
+        }
+      }
+    });
 
     if (Notification.permission === 'granted') {
-      console.log('[PWA-Push] Permiso ya concedido, suscribiendo...');
-      this.subscribeUser();
+      const state = await this.activate(true);
+      const message = state.endsWith('failed') ? statusMessages[state] : '';
+      update(state, message);
+    } else if (this.isDisabled()) {
+      update('disabled');
+    } else {
+      render(Notification.permission, statusMessages[Notification.permission]);
     }
   },
 
-  /**
-   * Solicita permiso al usuario y se suscribe.
-   */
-  async requestPermission() {
+  async activate(existingOnly = false) {
+    let subscription;
+
     try {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        console.log('Permiso concedido para notificaciones.');
-        await this.subscribeUser();
-        return true;
+      const permission = Notification.permission === 'default'
+        ? await Notification.requestPermission()
+        : Notification.permission;
+
+      if (permission !== 'granted') {
+        return permission;
+      }
+
+      const registration = await this.activeRegistration();
+      subscription = await registration.pushManager.getSubscription();
+
+      if (existingOnly) {
+        if (this.isDisabled()) {
+          return subscription ? 'deactivate-failed' : 'disabled';
+        }
+        if (!subscription) {
+          return 'default';
+        }
+      }
+
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: this.decodePublicKey(window.VAPID_PUBLIC_KEY),
+        });
+      }
+
+      const encodings = window.PushManager.supportedContentEncodings ?? [];
+      const encoding = encodings.includes('aesgcm') && !encodings.includes('aes128gcm')
+        ? 'aesgcm'
+        : 'aes128gcm';
+
+      if (existingOnly && this.isDisabled()) {
+        return 'disabled';
+      }
+      if (!await this.save('POST', { ...subscription.toJSON(), content_encoding: encoding })) {
+        return 'sync-failed';
+      }
+      if (!existingOnly) {
+        this.setDisabled(false);
+      }
+      return this.isDisabled() ? 'disabled' : 'active';
+    } catch {
+      return subscription ? 'sync-failed' : 'failed';
+    }
+  },
+
+  async deactivate() {
+    try {
+      const registration = await this.activeRegistration();
+      const subscription = await registration.pushManager.getSubscription();
+
+      if (subscription && !await this.save('DELETE', { endpoint: subscription.endpoint })) {
+        return 'deactivate-failed';
+      }
+
+      this.setDisabled(true);
+      if (subscription && !await subscription.unsubscribe() && await registration.pushManager.getSubscription()) {
+        return 'deactivate-failed';
+      }
+      return 'disabled';
+    } catch {
+      return 'deactivate-failed';
+    }
+  },
+
+  async save(method, data) {
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+    const response = await fetch('/push-subscriptions', {
+      method,
+      redirect: 'error',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRF-TOKEN': csrfToken,
+      },
+      body: JSON.stringify(data),
+    });
+
+    return response.ok && (await response.json())?.success === true;
+  },
+
+  isDisabled() {
+    try {
+      return this.disabledInMemory || localStorage.getItem(this.preferenceKey) === '1';
+    } catch {
+      return this.disabledInMemory;
+    }
+  },
+
+  setDisabled(disabled) {
+    this.disabledInMemory = disabled;
+    try {
+      if (disabled) {
+        localStorage.setItem(this.preferenceKey, '1');
       } else {
-        console.warn('Permiso denegado para notificaciones.');
-        return false;
+        localStorage.removeItem(this.preferenceKey);
       }
-    } catch (error) {
-      console.error('Error al solicitar permiso:', error);
-      return false;
+    } catch {
+      // El estado de la suscripción también se comprueba al volver a abrir la app.
     }
   },
 
-  /**
-   * Obtiene la suscripción del navegador y la envía al servidor.
-   */
-  async subscribeUser() {
-    try {
-      console.log('[PWA-Push] subscribeUser() iniciado');
-      const registration = await navigator.serviceWorker.ready;
-      console.log('[PWA-Push] Service Worker ready:', registration);
-
-      let subscription = await registration.pushManager.getSubscription();
-      console.log('[PWA-Push] getSubscription():', subscription);
-
-      if (subscription) {
-        console.log('[PWA-Push] Suscripción existente encontrada, enviando al servidor...');
-        await this.sendSubscriptionToServer(subscription);
-        return;
-      }
-
-      const subscribeOptions = {
-        userVisibleOnly: true,
-        applicationServerKey: this.urlBase64ToUint8Array(this.publicKey)
-      };
-      console.log('[PWA-Push] Creando nueva suscripción con VAPID key...');
-
-      subscription = await registration.pushManager.subscribe(subscribeOptions);
-      console.log('[PWA-Push] Usuario suscrito correctamente:', subscription.endpoint);
-
-      await this.sendSubscriptionToServer(subscription);
-    } catch (error) {
-      console.error('[PWA-Push] Error al suscribir al usuario:', error);
-      console.error('[PWA-Push] Error stack:', error.stack);
-    }
-  },
-
-  /**
-   * Envía la suscripción al backend de Laravel.
-   */
-  async sendSubscriptionToServer(subscription) {
-    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-    console.log('[PWA-Push] Enviando suscripción a /push-subscriptions...');
+  async activeRegistration() {
+    let timeout;
 
     try {
-      const response = await fetch('/push-subscriptions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-TOKEN': csrfToken
-        },
-        body: JSON.stringify(subscription)
-      });
+      return await Promise.race([
+        window.redilServiceWorkerRegistration.then(registration => {
+          if (!registration) {
+            throw new Error('Service Worker registration failed');
+          }
 
-      const data = await response.json();
-      console.log('[PWA-Push] Respuesta del servidor:', data);
-
-      if (!response.ok) {
-        throw new Error('Error al enviar la suscripción al servidor: ' + JSON.stringify(data));
-      }
-
-      console.log('[PWA-Push] Suscripción sincronizada con el servidor.');
-    } catch (error) {
-      console.error('[PWA-Push] Error de sincronización:', error);
+          return registration.active ? registration : navigator.serviceWorker.ready;
+        }),
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Service Worker is not active')), 8000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
     }
   },
 
-  /**
-   * Helper para convertir la llave VAPID al formato que requiere el navegador.
-   */
-  urlBase64ToUint8Array(base64String) {
-    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
-
-    const rawData = window.atob(base64);
-    const outputArray = new Uint8Array(rawData.length);
-
-    for (let i = 0; i < rawData.length; ++i) {
-      outputArray[i] = rawData.charCodeAt(i);
-    }
-    return outputArray;
-  }
+  decodePublicKey(value) {
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+    return Uint8Array.from(window.atob(base64), character => character.charCodeAt(0));
+  },
 };
 
-// Auto-inicializar cuando el DOM esté listo
-document.addEventListener('DOMContentLoaded', () => {
-  PwaPush.init();
-});
+document.addEventListener('DOMContentLoaded', () => PwaPush.init());

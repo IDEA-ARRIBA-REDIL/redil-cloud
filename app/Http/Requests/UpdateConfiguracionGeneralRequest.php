@@ -82,6 +82,7 @@ class UpdateConfiguracionGeneralRequest extends FormRequest
 
             'mensajeDonacionOfrenda' => ['nullable', 'string', 'max:50000'],
             'bannerDonacionOfrenda' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:4096'],
+            'imagenBienvenidaTiempoConDios' => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:4096'],
         ];
     }
 
@@ -92,6 +93,10 @@ class UpdateConfiguracionGeneralRequest extends FormRequest
     {
         return [
             'version.required' => 'La versión del sistema es obligatoria.',
+            'imagenBienvenidaTiempoConDios.image' => 'Selecciona una imagen válida para la bienvenida de Tiempo con Dios.',
+            'imagenBienvenidaTiempoConDios.mimes' => 'La imagen debe tener formato JPG, PNG o WEBP.',
+            'imagenBienvenidaTiempoConDios.max' => 'La imagen no debe superar los 4 MB.',
+            'imagenBienvenidaTiempoConDios.uploaded' => 'No se pudo cargar la imagen. Inténtalo nuevamente.',
             'LimiteMenorEdad.required' => 'Debe especificar un límite mínimo de edad.',
             'maximosNivelesGraficoMinisterio.required' => 'Debe indicar los niveles máximos del gráfico del ministerio.',
             'diaCorteReporteGrupos.required' => 'Día corte reporte grupo es un campo obligatorio.',

@@ -6,10 +6,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CampoSeccionRv extends Model
 {
     use HasFactory;
+    use SoftDeletes;
 
     protected $table = 'campos_seccion_rv';
 
@@ -22,7 +24,7 @@ class CampoSeccionRv extends Model
 
     public function ruedasDeLaVida(): BelongsToMany
     {
-        return $this->belongsToMany(RuedaDeLaVida::class, 'campo_rueda_de_la_vida', 'campos_seccion_rv_id', 'rueda_de_la_vida_id')
+        return $this->belongsToMany(RuedaDeLaVidaUser::class, 'campo_rueda_de_la_vida', 'campos_seccion_rv_id', 'rueda_de_la_vida_id')
             ->withPivot('valor', 'nombre_campo_abierto');
     }
 }

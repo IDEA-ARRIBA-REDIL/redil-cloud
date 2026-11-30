@@ -192,6 +192,13 @@
             </li>
         @endif
 
+        <li class="menu-item {{ request()->routeIs('notificaciones.lista') ? 'active' : '' }}">
+            <a href="{{ route('notificaciones.lista') }}" class="menu-link">
+                <i class="menu-icon tf-icons ti ti-bell" aria-hidden="true"></i>
+                <div>Notificaciones</div>
+            </a>
+        </li>
+
         @if ($rolActivo->hasPermissionTo('rueda_de_la_vida.item_rueda_de_la_vida'))
             <li class="menu-item">
                 <a href="{{ route('ruedaDeLaVida.gestor') }}" class="menu-link">

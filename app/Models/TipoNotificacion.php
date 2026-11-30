@@ -26,11 +26,11 @@ class TipoNotificacion extends Model
     protected function casts(): array
     {
         return [
-            'alcance'          => 'array',
-            'sedes_ids'        => 'array',
+            'alcance' => 'array',
+            'sedes_ids' => 'array',
             'tipos_usuario_ids' => 'array',
-            'activo'           => 'boolean',
-            'dias_vigencia'    => 'integer',
+            'activo' => 'boolean',
+            'dias_vigencia' => 'integer',
         ];
     }
 
@@ -42,6 +42,19 @@ class TipoNotificacion extends Model
     public const ALCANCE_ESCALA_MINISTERIAL = 'escala_ministerial';
 
     public const ALCANCE_MINISTERIO_DIRECTO = 'ministerio_directo';
+
+    public const CREAR_PERSONA = 'crear_persona';
+
+    public const CREAR_PERSONA_LEGADO = 'grupo_persona_creada';
+
+    public const CUMPLEANOS_PERSONAL = 'cumpleanos_personal';
+
+    public const CUMPLEANOS_MINISTERIAL = 'cumpleanos_ministerial';
+
+    public const ALCANCES_CUMPLEANOS = [
+        self::CUMPLEANOS_PERSONAL => self::ALCANCE_INDIVIDUAL,
+        self::CUMPLEANOS_MINISTERIAL => self::ALCANCE_ESCALA_MINISTERIAL,
+    ];
 
     /** Listado canónico de alcances disponibles con etiquetas. */
     public static function alcancesDisponibles(): array

@@ -17,7 +17,7 @@ class ConsultaTransaccionesFinanzasExport extends DefaultValueBinder implements 
 
     public function headings(): array
     {
-        return ['Origen', 'ID', 'Fecha', 'Referencia', 'Persona', 'Identificación', 'Concepto', 'Método de pago', 'Código de pasarela', 'Punto de pago', 'Estado', 'Valor'];
+        return ['Origen', 'ID', 'Fecha', 'Referencia', 'Persona', 'Identificación', 'Concepto', 'Método de pago', 'Código de pasarela', 'Punto de pago', 'Estado', 'Valor', 'Destinatario'];
     }
 
     public function generator(): Generator
@@ -36,6 +36,7 @@ class ConsultaTransaccionesFinanzasExport extends DefaultValueBinder implements 
                 $movimiento->punto_pago,
                 $movimiento->estado,
                 $movimiento->valor,
+                $movimiento->destinatario ?: 'Sin destinatario',
             ];
         }
     }

@@ -43,10 +43,16 @@ $isFooter = ($isFooter ?? false);
     Livewire.dispatch('asignar-al-grupo', { grupoId: grupoId, idUsuario: idUsuario });
   };
 
+  var marcadoresGrupos = {};
+  var nombreUsuario = "{{$usuario->nombre(3)}}";
+
   @foreach($grupos as $grupo)
-    @if($grupo->latitud != null && $grupo->longitud != null && $grupo->tipoGrupo->visible_mapa_asignacion == true)
+    @if($grupo->latitud != null && $grupo->longitud != null && $grupo->tipoGrupo?->visible_mapa_asignacion == true)
+      @php
+        $yaPertenece = in_array($grupo->id, $gruposDondeAsisteIds ?? []);
+      @endphp
       var IconoGrupo = L.icon({
-        iconUrl: "{{ tenant_asset('img/pines-mapa/'.$grupo->tipoGrupo->geo_icono) }}",
+        iconUrl: "{{ $grupo->tipoGrupo?->geo_icono_url ?? \Illuminate\Support\Facades\Storage::disk('global_media')->url('pines-mapa/default.png') }}",
         iconSize: [35, 45],
         iconAnchor: [27, 27],
         popupAnchor: [0, -14]
@@ -54,37 +60,67 @@ $isFooter = ($isFooter ?? false);
 
       var nombreGrupo = "{{$grupo->nombre}}";
       var grupoId = "{{$grupo->id}}";
-      var tipoGrupo = "{{$grupo->tipoGrupo->nombre}}";
+      var tipoGrupo = "{{$grupo->tipoGrupo?->nombre}}";
       var direccionGrupo = "{{$grupo->direccion}}" != "" ? ` ubicado en la dirección '{{$grupo->direccion}}'` : "";
-      var nombreUsuario = "{{$usuario->nombre(3)}}";
       var idUsuario = "{{$usuario->id}}";
+      var yaPertenece = {{ $yaPertenece ? 'true' : 'false' }};
 
-      var DatosCelula = [{
-        "info": `Agregar a <b>'${nombreUsuario}'</b> al Grupo <b>${tipoGrupo} '${nombreGrupo}'${direccionGrupo}</b><br><br> <b><i class='ti ti-circle-plus'></i>Clic aquí para agregar </b>`,
-        "url": "#"
-      }];
+      var popupContenido = yaPertenece
+        ? `<div class="text-muted"><span class="badge bg-label-secondary mb-1"><i class="ti ti-circle-check me-1"></i>Ya registrado</span><br><b>'${nombreUsuario}'</b> ya pertenece al grupo <b>${tipoGrupo} '${nombreGrupo}'${direccionGrupo}</b></div>`
+        : `<a href="#" onclick="asignarAsistente(${grupoId}, ${idUsuario}); return false;">Agregar a <b>'${nombreUsuario}'</b> al Grupo <b>${tipoGrupo} '${nombreGrupo}'${direccionGrupo}</b><br><br> <b><i class='ti ti-circle-plus'></i>Clic aquí para agregar </b></a>`;
 
-      L.marker(['{{$grupo->latitud}}', '{{$grupo->longitud}}'], {
+      var marcadorGrupo = L.marker(['{{$grupo->latitud}}', '{{$grupo->longitud}}'], {
         icon: IconoGrupo,
-        title: nombreGrupo,
-        alt: nombreGrupo
+        title: yaPertenece ? `${nombreGrupo} (Ya pertenece)` : nombreGrupo,
+        alt: nombreGrupo,
+        opacity: yaPertenece ? 0.45 : 1
       })
-      .bindPopup(`<a href="#" onclick="asignarAsistente(${grupoId}, ${idUsuario}); return false;">${DatosCelula[0].info}</a>`)
+      .bindPopup(popupContenido)
       .addTo(map);
+
+      marcadorGrupo._datosPopup = {
+        nombreGrupo: nombreGrupo,
+        tipoGrupo: tipoGrupo,
+        direccionGrupo: direccionGrupo
+      };
+      marcadoresGrupos[grupoId] = marcadorGrupo;
     @endif
   @endforeach
-</script>
 
-<script type="module">
+  window.map = map;
+
+  window.addEventListener('grupo-asignado-mapa', event => {
+    const detail = Array.isArray(event.detail) ? event.detail[0] : event.detail;
+    if (!detail || !detail.grupoId) {
+      return;
+    }
+    const marker = marcadoresGrupos[String(detail.grupoId)];
+    if (marker) {
+      marker.setOpacity(0.45);
+      const d = marker._datosPopup || {};
+      marker.setPopupContent(
+        `<div class="text-muted"><span class="badge bg-label-secondary mb-1"><i class="ti ti-circle-check me-1"></i>Ya registrado</span><br><b>'${nombreUsuario}'</b> ya pertenece al grupo <b>${d.tipoGrupo || ''} '${d.nombreGrupo || ''}'${d.direccionGrupo || ''}</b></div>`
+      );
+    }
+  });
+
   window.addEventListener('verEnElMapa', event => {
-    map.flyTo(new L.LatLng(event.detail.latitud, event.detail.longitud), event.detail.zoom);
+    const detail = Array.isArray(event.detail) ? event.detail[0] : event.detail;
+    if (!detail || detail.latitud === undefined || detail.longitud === undefined) {
+      return;
+    }
+    map.flyTo(new L.LatLng(parseFloat(detail.latitud), parseFloat(detail.longitud)), detail.zoom || 14);
   });
 
   window.addEventListener('msn', event => {
+    const detail = Array.isArray(event.detail) ? event.detail[0] : event.detail;
+    if (!detail) {
+      return;
+    }
     Swal.fire({
-      title: event.detail.msnTitulo,
-      html: event.detail.msnTexto,
-      icon: event.detail.msnIcono,
+      title: detail.msnTitulo,
+      html: detail.msnTexto,
+      icon: detail.msnIcono,
       customClass: {
         confirmButton: 'btn btn-primary'
       },
@@ -145,6 +181,12 @@ $isFooter = ($isFooter ?? false);
   <!--/ Navbar pills -->
 
 
+
+  <div class="p-3 d-flex mb-7" style="color:black; font-size:12px;border: solid 2px #95CDDF;border-radius: 14px;">
+      <i class="ti ti-info-circle text-secondary me-2"></i>
+      <p class="m-0">  En este mapa únicamente se muestran los grupos activos en los que <b>{{ $usuario->nombre(3) }}</b>{{ $usuario->tipoUsuario ? ' (' . $usuario->tipoUsuario->nombre . ')' : '' }} puede ser registrado según las restricciones configuradas ({{ $grupos->count() }} {{ $grupos->count() === 1 ? 'grupo disponible' : 'grupos disponibles' }}). Los grupos con pin atenuado indican que ya pertenece a ellos.
+      </p>
+  </div>
 
   @livewire('Usuarios.mapa-geo-asignacion')
 

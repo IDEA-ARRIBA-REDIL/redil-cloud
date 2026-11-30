@@ -68,7 +68,7 @@ $configData = Helper::appClasses();
         <p class="fw-bold text-black fs-6 pb-3"> Dios te ama y desea tener una relación íntima contigo</p>
         <p class="fs-6 text-black"> Comienza a realizar tu diagnóstico, establece metas y hábitos para tu vida.</p>
         <ul class="fs-6 text-black pb-4">
-            <li> Califica de 1 a 10 tus hábitos </li>
+            <li> Califica de 0 a 10 tus hábitos </li>
             <li> Analiza tu promedio </li>
             <li> Establece nuevas metas y hábitos </li>
         </ul>

@@ -70,6 +70,8 @@ class CuentaInicialTenantSeeder extends Seeder
             $this->geografia();
             $this->catalogos();
             $this->rolesYTipos();
+            $this->call(AgregarPermisoGestionRuedaDeLaVidaSeeder::class);
+            $this->call(AgregarPermisoGestionMenuPrincipalSeeder::class);
             $this->estructura($tenant);
             $this->formularios();
             $this->informesEInfantil();

@@ -16,6 +16,7 @@ Posee todo el contexto técnico, patrones UI/UX y convenciones de código perfec
 - **Tipos de Identificación** (`tipo-identificaciones`)
 - **Tareas de Consolidación** (`tareas-consolidacion`)
 - **Plantillas de Informes / Megainformes** (`plantillas-informes`)
+- **Acciones del Dashboard** (`acciones-dashboard`, permiso `configuraciones.subitem_acciones_dashboard`)
 - **Buscador Inteligente de Configuración** con normalización de acentos y keywords semánticas.
 
 ---
@@ -58,9 +59,15 @@ protected function casts(): array
     return [
         'activo' => 'boolean',
         'por_defecto' => 'boolean',
+        'formulario_donacion' => 'boolean',
+        'forzar_mayusculas' => 'boolean',
     ];
 }
 ```
+
+- Para modelos con formatos o validaciones dinámicas (ej. `TipoIdentificacion`):
+  - Definir constantes de formato (`CARACTERES_SOLO_NUMEROS`, `CARACTERES_ALFANUMERICO`, `CARACTERES_ALFANUMERICO_SIMBOLOS`).
+  - Implementar accessors auxiliares para etiquetas descriptivas (`formato_etiqueta`) y reglas de validación (`regex_validacion`).
 
 - Definir la relación inversa con `User` para integridad y conteo:
 

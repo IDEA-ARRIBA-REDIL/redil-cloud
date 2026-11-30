@@ -175,45 +175,61 @@ sequenceDiagram
     Usuario->>UI: Configura filtros y presiona "Solicitar"
     UI->>UI: Inserta InformeEnCola (estado: pending)
     UI->>Queue: Despacha GenerarMegaInformeJob
-    UI-->>Usuario: Muestra estado "En cola" (wire:poll)
+    UI-->>Usuario: Muestra estado "En cola" (polling condicional si hay pendientes)
 
-    Queue->>Job: Ejecuta Job en segundo plano
+    Queue->>Job: Worker ejecuta Job en segundo plano
     Job->>Job: Cambia estado a processing
     Job->>Service: Invoca procesar(informeEnCola)
-    Service->>Service: 1. Calcula matriz de fechas
-    Service->>Service: 2. Consulta jerarquía en GrupoDeGrupo
-    Service->>Service: 3. Ejecuta agregaciones por paso/usuario
+    Service->>Service: 1. Calcula matriz de fechas y semanas
+    Service->>Service: 2. Consulta jerarquía en GrupoDeGrupo y personas directas (users.usuario_creacion_id)
+    Service->>Service: 3. Ejecuta agregaciones por paso/usuario sin vistas SQL
     Service->>Service: 4. Resuelve fórmulas en cascada (do-while)
     Service->>Service: 5. Genera matriz HTML y subtotales por bloque
     Service-->>Job: Retorna tablaHtml y nombreArchivo
-    Job->>Storage: Guarda archivo .xlsx (Excel::store)
-    Job->>Mail: Envía correo con archivo adjunto
+    Job->>Storage: Guarda archivo .xlsx vía MegaInformeExport (Excel::store)
     Job->>Job: Actualiza InformeEnCola a completed + tiempo
+    Job->>Mail: Intenta envío de correo con archivo adjunto vía emails.default-mail (try-catch aislado)
     UI-->>Usuario: Cambia badge a "Listo" y habilita botón "Descargar"
 ```
 
+> [!NOTE]
+> **Resiliencia en cola:** La generación y almacenamiento del archivo Excel se completa antes del envío de correo. Si el servidor SMTP o de correo experimenta alguna falla, el estado del informe **se mantiene en Completado** y el usuario puede descargarlo directamente desde la tabla, registrando el error de correo únicamente como advertencia en el log.
+
 ---
 
-## 4. Comando de Sincronización Ministerial
+## 4. Programación de Tareas y Automatización (Cron Jobs)
 
-- **Comando:** `php artisan grupos:sincronizar-jerarquia`
-- **Ubicación:** [`App\Console\Commands\SincronizarJerarquiaGruposCommand`](file:///d:/Programacion/redil-laravel-12/app/Console/Commands/SincronizarJerarquiaGruposCommand.php)
-- **Programación:** Ejecutado automáticamente en `routes/console.php` a la `01:30` todos los días.
-- **Soporte Multi-Tenant:**
-  - Sin parámetros: Itera y sincroniza **todos los tenants activos** de forma atómica.
-  - Con parámetro `--tenant=XYZ`: Sincroniza únicamente el tenant indicado.
+En servidores con hosting cPanel o sin Supervisor, todo se orquesta con **UN ÚNICO Cron Job maestro** en cPanel que delega la ejecución al programador interno de Laravel:
+
+```bash
+* * * * * /usr/local/bin/php /home/redil2024/public_html/artisan schedule:run > /dev/null 2>&1
+```
+
+En [`routes/console.php`](file:///d:/Programacion/redil-laravel-12/routes/console.php), el scheduler administra:
+
+1. **Worker de Colas (`queue:work`):**
+   ```php
+   Schedule::command('queue:work --stop-when-empty --tries=2')->everyMinute()->withoutOverlapping();
+   ```
+   Procesa inmediatamente los Megainformes y correos pendientes en segundo plano y se apaga al vaciar la cola.
+2. **Sincronización Ministerial (`grupos:sincronizar-jerarquia`):**
+   ```php
+   Schedule::command('grupos:sincronizar-jerarquia')->dailyAt('02:00')->withoutOverlapping();
+   ```
+   Reconstruye de forma atómica el árbol jerárquico ministerial de todos los inquilinos (o del tenant especificado con `--tenant=XYZ`) durante la madrugada sin sobrecargar la base de datos.
 
 ---
 
 ## 5. Componentes de Interfaz y Rutas
 
-| Ruta                                                  | Nombre de Ruta                              | Controlador / Componente                                                                            | Propósito                                                           |
-| ----------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `GET /informes-personalizados`                        | `informes-personalizados.index`             | `InformesPersonalizadosController@index`<br>`Livewire\InformesPersonalizados\Index`                 | Catálogo de informes, toggle activo y modal de asignación de roles. |
-| `GET /informes-personalizados/mega-informe/{id}`      | `informes-personalizados.mega-informe.show` | `InformesPersonalizadosController@showMegaInforme`<br>`Livewire\InformesPersonalizados\MegaInforme` | Formulario reactivo y tabla de historial con `wire:poll.5s`.        |
-| `GET /informes-personalizados/en-cola/{id}/descargar` | `informes-personalizados.en-cola.descargar` | `InformesPersonalizadosController@descargarInformeEnCola`                                           | Descarga segura del archivo Excel desde el almacenamiento privado.  |
-| `GET /informes-personalizados/obreros/{id}`           | `informes-personalizados.obreros.show`      | `InformesPersonalizadosController@showInformeObreros`                                               | Formulario tradicional de informe de obreros.                       |
-| `POST /informes-personalizados/obreros/{id}/exportar` | `informes-personalizados.obreros.exportar`  | `InformesPersonalizadosController@exportarInformeObreros`                                           | Exportación directa del informe de obreros.                         |
+| Ruta                                                  | Nombre de Ruta                                                         | Controlador / Componente                                                                            | Propósito                                                           |
+| ----------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `GET /informes-personalizados`                        | `informes-personalizados.index`                                        | `InformesPersonalizadosController@index`<br>`Livewire\InformesPersonalizados\Index`                 | Catálogo de informes, toggle activo y modal de asignación de roles. |
+| `GET /informes-personalizados/mega-informe/{id}`      | `informes-personalizados.mega-informe.show`<br>`informes.mega-informe` | `InformesPersonalizadosController@showMegaInforme`<br>`Livewire\InformesPersonalizados\MegaInforme` | Formulario reactivo y tabla de historial con polling condicional.   |
+| `GET /informes-personalizados/descargar/{id}`         | `informes-personalizados.descargar`                                    | `InformesPersonalizadosController@descargarInformeEnCola`                                           | Descarga segura del archivo Excel desde el almacenamiento privado.  |
+| `GET /informes-personalizados/en-cola/{id}/descargar` | `informes-personalizados.en-cola.descargar`                            | `InformesPersonalizadosController@descargarInformeEnCola`                                           | Alias de descarga directa para enlaces de notificación.             |
+| `GET /informes-personalizados/obreros/{id}`           | `informes-personalizados.obreros.show`                                 | `InformesPersonalizadosController@showInformeObreros`                                               | Formulario tradicional de informe de obreros.                       |
+| `POST /informes-personalizados/obreros/{id}/exportar` | `informes-personalizados.obreros.exportar`                             | `InformesPersonalizadosController@exportarInformeObreros`                                           | Exportación directa del informe de obreros.                         |
 
 ---
 

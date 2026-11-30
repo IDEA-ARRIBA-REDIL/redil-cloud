@@ -53,23 +53,45 @@
     <div wire:loading wire:target="buscar">Cargando resultados...</div>
 
     @if($escuelaConsultadaId !== null)
-        <div class="card mb-4">
-            <div class="card-header pb-2">
-                <h5 class="card-title mb-0">Homologaciones de la escuela</h5>
+        {{-- Resumen del resultado y descarga completa de la escuela consultada. --}}
+        <div class="card mb-4 border shadow-sm">
+            <div class="card-header border-bottom d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div class="d-flex align-items-center gap-3">
+                    <span class="avatar rounded bg-label-primary"><i class="ti ti-school fs-3" aria-hidden="true"></i></span>
+                    <div>
+                        <h5 class="card-title mb-1">Homologaciones de la escuela</h5>
+                        <p class="text-muted mb-0">{{ collect($escuelas)->firstWhere('id', $escuelaConsultadaId)?->nombre }}</p>
+                    </div>
+                </div>
+                @if(count($homologaciones) > 0)
+                    <button type="button" wire:click="exportarExcel" wire:loading.attr="disabled"
+                        wire:target="exportarExcel,buscar,escuelaSeleccionadaId" class="btn btn-outline-success rounded-pill">
+                        <span wire:loading.remove wire:target="exportarExcel"><i class="ti ti-file-spreadsheet me-1" aria-hidden="true"></i> Descargar Excel</span>
+                        <span wire:loading wire:target="exportarExcel" role="status"><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> Preparando Excel...</span>
+                    </button>
+                @endif
             </div>
-            <div class="card-body">
+            <div class="card-body p-0">
+                @if(count($homologaciones) > 0)
+                    <p class="small text-muted px-4 pt-3 mb-0">La descarga incluye todas las páginas de materias y niveles de esta escuela.</p>
+                @endif
                 @forelse($homologaciones as $tipo => $registros)
-                    <div class="{{ $loop->last ? '' : 'mb-4' }}" wire:key="homologaciones-{{ $tipo }}-{{ $escuelaConsultadaId }}">
+                    <div class="{{ $loop->last ? '' : 'border-bottom' }}" wire:key="homologaciones-{{ $tipo }}-{{ $escuelaConsultadaId }}">
+                        {{-- Cada tipo conserva su contador y su paginación independiente. --}}
+                        <div class="px-4 py-3 d-flex align-items-center gap-2">
+                            <h6 class="mb-0 fw-semibold">{{ $tipo === 'Materia' ? 'Materias' : 'Niveles' }}</h6>
+                            <span class="badge bg-label-primary rounded-pill">{{ number_format($registros->total(), 0, ',', '.') }}</span>
+                        </div>
                         <div class="table-responsive">
-                            <table class="table align-middle">
-                                <caption class="caption-top">{{ number_format($registros->total(), 0, ',', '.') }} homologaciones de {{ $tipo === 'Materia' ? 'materias' : 'niveles' }}</caption>
-                                <thead>
+                            <table class="table table-hover table-striped align-middle mb-0">
+                                <caption class="visually-hidden">Homologaciones de {{ $tipo === 'Materia' ? 'materias' : 'niveles' }}</caption>
+                                <thead class="table-light">
                                     <tr>
                                         <th scope="col">Estudiante</th>
                                         <th scope="col">{{ $tipo }}</th>
                                         <th scope="col">Estado</th>
-                                        <th scope="col">Nota final</th>
-                                        <th scope="col">Fecha de homologación</th>
+                                        <th scope="col" class="text-end text-nowrap">Nota final</th>
+                                        <th scope="col" class="text-nowrap">Fecha de homologación</th>
                                         <th scope="col">Observación</th>
                                     </tr>
                                 </thead>
@@ -83,23 +105,46 @@
                                                 0 => 'Reprobado',
                                                 default => 'Sin estado',
                                             };
+                                            $colorEstado = match ((int) $registro->aprobado) {
+                                                1 => 'success',
+                                                2 => 'warning',
+                                                0 => 'danger',
+                                                default => 'secondary',
+                                            };
                                         @endphp
                                         <tr wire:key="homologacion-{{ $tipo }}-{{ $registro->id }}">
-                                            <td>{{ $registro->user?->nombre(4) ?? 'Usuario #'.$registro->user_id }}</td>
-                                            <td>{{ $academico->nombre }}</td>
-                                            <td>{{ $estado }}</td>
-                                            <td>{{ $registro->nota_final ?? '—' }}</td>
-                                            <td>{{ $registro->fecha_homologacion ? \Carbon\Carbon::parse($registro->fecha_homologacion)->toDateString() : '—' }}</td>
-                                            <td>{{ $registro->observacion_homologacion ?: '—' }}</td>
+                                            <td class="fw-semibold py-3" style="min-width: 200px;">{{ $registro->user?->nombre(4) ?? 'Usuario #'.$registro->user_id }}</td>
+                                            <td style="min-width: 180px;">{{ $academico?->nombre ?? '—' }}</td>
+                                            <td><span class="badge rounded-pill bg-label-{{ $colorEstado }}">{{ $estado }}</span></td>
+                                            <td class="text-end fw-semibold">{{ $registro->nota_final ?? '—' }}</td>
+                                            <td class="text-nowrap text-muted">{{ $registro->fecha_homologacion ? \Carbon\Carbon::parse($registro->fecha_homologacion)->format('d/m/Y') : '—' }}</td>
+                                            <td style="min-width: 240px; max-width: 360px; white-space: normal; overflow-wrap: anywhere;">
+                                                {{-- Las observaciones extensas se pueden abrir sin perder su contenido. --}}
+                                                @if(\Illuminate\Support\Str::length($registro->observacion_homologacion ?? '') > 140)
+                                                    <details>
+                                                        <summary class="text-primary">Ver observación completa</summary>
+                                                        <div class="mt-2">{{ $registro->observacion_homologacion }}</div>
+                                                    </details>
+                                                @else
+                                                    {{ $registro->observacion_homologacion ?: '—' }}
+                                                @endif
+                                            </td>
                                         </tr>
                                     @endforeach
                                 </tbody>
                             </table>
                         </div>
-                        {{ $registros->links() }}
+                        <div class="px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <small class="text-muted">Mostrando {{ $registros->firstItem() ?? 0 }}–{{ $registros->lastItem() ?? 0 }} de {{ number_format($registros->total(), 0, ',', '.') }}</small>
+                            {{ $registros->links() }}
+                        </div>
                     </div>
                 @empty
-                    <p class="text-muted mb-0">Esta escuela no tiene homologaciones registradas.</p>
+                    <div class="text-center p-5">
+                        <i class="ti ti-file-search text-muted fs-1 mb-2" aria-hidden="true"></i>
+                        <h6 class="mb-1">Sin homologaciones registradas</h6>
+                        <p class="text-muted mb-0">Esta escuela no tiene homologaciones registradas.</p>
+                    </div>
                 @endforelse
             </div>
         </div>

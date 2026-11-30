@@ -6,7 +6,7 @@
         <h5 class="card-title text-black fw-semibold mb-1">
           <i class="ti ti-shield-lock me-2 text-danger"></i>Restricciones de permisos por rol
         </h5>
-        <p class="text-muted small mb-0">
+        <p class="text-black small mb-0">
           Por defecto <strong>todos los roles tienen acceso total</strong> para vincular y desvincular. Agrega aquí únicamente los roles a los que desees <strong>denegar</strong> alguna acción.
         </p>
       </div>
@@ -25,7 +25,7 @@
           <i class="ti ti-shield-check fs-3"></i>
         </div>
         <h6 class="fw-semibold mb-1">Sin restricciones configuradas</h6>
-        <p class="text-muted small mb-0">
+        <p class="text-black small mb-0">
           Todos los roles tienen permiso para vincular y desvincular encargados e integrantes en este tipo de grupo.
         </p>
       </div>
