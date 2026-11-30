@@ -5,9 +5,15 @@ namespace App\Livewire\Notificaciones;
 use App\Models\Sede;
 use App\Models\TipoNotificacion;
 use App\Models\TipoUsuario;
+use App\Notifications\NotificacionGeneral;
+use Illuminate\Events\Dispatcher;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
+use NotificationChannels\WebPush\Events\NotificationSent;
+use NotificationChannels\WebPush\ReportHandler;
+use NotificationChannels\WebPush\WebPushChannel;
+use Throwable;
 
 class AdminTiposNotificaciones extends Component
 {
@@ -158,6 +164,69 @@ class AdminTiposNotificaciones extends Component
         abort_if(isset(TipoNotificacion::ALCANCES_CUMPLEANOS[$tipo->slug]), 422, 'Este aviso básico se puede desactivar.');
         $tipo->delete();
         session()->flash('success', 'Tipo de notificación eliminado.');
+    }
+
+    /**
+     * Envía una notificación push de ejemplo al dispositivo suscrito del usuario autenticado.
+     */
+    public function probarPush(?int $tipoId = null): void
+    {
+        $usuario = auth()->user();
+        if (! $usuario) {
+            return;
+        }
+
+        $tipo = $tipoId ? TipoNotificacion::findOrFail($tipoId) : null;
+        $datos = [
+            'titulo' => $tipo ? $tipo->titulo : 'Prueba push de REDIL',
+            'mensaje' => $tipo
+                ? ($tipo->descripcion ?: "Ejemplo en vivo de «{$tipo->titulo}» ({$tipo->modulo}).")
+                : 'Si ves este aviso, las notificaciones push funcionan en este dispositivo.',
+            'icono' => 'ti-bell-ringing',
+            'color' => $tipo ? 'primary' : 'success',
+            'url' => '/notificaciones',
+        ];
+
+        if (blank(config('webpush.vapid.public_key')) || blank(config('webpush.vapid.private_key'))) {
+            session()->flash('error', 'Falta configurar VAPID_PUBLIC_KEY o VAPID_PRIVATE_KEY en este entorno para enviar notificaciones push.');
+
+            return;
+        }
+
+        $cantidad = $usuario->routeNotificationForWebPush()->count();
+        if ($cantidad === 0) {
+            $mensaje = $usuario->pushSubscriptions->isEmpty()
+                ? 'Tu cuenta aún no tiene dispositivos suscritos a Push. Abre la app en tu móvil, toca la campana y activa las alertas primero.'
+                : 'Tu cuenta tiene suscripciones guardadas, pero ninguna corresponde a un proveedor push admitido.';
+            session()->flash('warning', $mensaje);
+
+            return;
+        }
+
+        $aceptados = 0;
+        $eventos = new Dispatcher;
+        $eventos->listen(NotificationSent::class, function () use (&$aceptados): void {
+            $aceptados++;
+        });
+
+        try {
+            $usuario->notifyNow(new NotificacionGeneral($datos, ['database']));
+
+            $canal = app()->makeWith(WebPushChannel::class, ['reportHandler' => new ReportHandler($eventos)]);
+            $canal->send($usuario, new NotificacionGeneral($datos, [WebPushChannel::class]));
+        } catch (Throwable $error) {
+            session()->flash('error', 'Falló el envío Web Push ('.class_basename($error).'). Revisa la configuración VAPID y la conexión.');
+
+            return;
+        }
+
+        if ($aceptados === 0) {
+            session()->flash('warning', "El proveedor no aceptó el aviso en ninguna de las {$cantidad} suscripciones registradas.");
+
+            return;
+        }
+
+        session()->flash('success', "Push de ejemplo «{$datos['titulo']}» enviado al instante (aceptado en {$aceptados} de {$cantidad} dispositivos).");
     }
 
     private function resetForm(): void

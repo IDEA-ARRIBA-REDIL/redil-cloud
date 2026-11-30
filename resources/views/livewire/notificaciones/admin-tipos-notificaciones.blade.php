@@ -12,10 +12,22 @@
       </p>
     </div>
 
-    {{-- Alertas de éxito --}}
+    {{-- Alertas de estado --}}
     @if (session()->has('success'))
         <div class="alert alert-success alert-dismissible border-0 fade show mb-4" role="alert">
             <i class="ti ti-circle-check me-2"></i>{{ session('success') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    @endif
+    @if (session()->has('warning'))
+        <div class="alert alert-warning alert-dismissible border-0 fade show mb-4" role="alert">
+            <i class="ti ti-alert-triangle me-2"></i>{{ session('warning') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    @endif
+    @if (session()->has('error'))
+        <div class="alert alert-danger alert-dismissible border-0 fade show mb-4" role="alert">
+            <i class="ti ti-circle-x me-2"></i>{{ session('error') }}
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
     @endif
@@ -28,8 +40,8 @@
                     <i class="ti ti-bell-cog me-2 text-primary"></i>Tipos de Notificaciones
                 </h5>
             </div>
-            <div class="d-flex align-items-center gap-2">
-                <div class="input-group input-group-sm">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="input-group input-group-sm" style="width: auto;">
                     <span class="input-group-text bg-transparent border-end-0">
                         <i class="ti ti-search text-muted"></i>
                     </span>
@@ -39,6 +51,13 @@
                            placeholder="Buscar..."
                            style="min-width: 180px;">
                 </div>
+                <button wire:click="probarPush()"
+                        wire:loading.attr="disabled"
+                        type="button"
+                        class="btn btn-outline-success btn-sm rounded-pill px-3 text-nowrap"
+                        title="Envía una notificación push de prueba a tus dispositivos suscritos">
+                    <i class="ti ti-bell-ringing me-1"></i>Probar Push
+                </button>
                 <button wire:click="abrirModalCrear"
                         class="btn btn-primary btn-sm rounded-pill px-3 text-nowrap">
                     <i class="ti ti-plus me-1"></i>Nuevo
@@ -127,6 +146,13 @@
                                     </td>
                                     <td class="text-center">
                                         <div class="d-flex justify-content-center gap-1">
+                                            <button wire:click="probarPush({{ $tipo->id }})"
+                                                    wire:loading.attr="disabled"
+                                                    type="button"
+                                                    class="btn btn-sm btn-icon btn-label-success rounded-circle"
+                                                    title="Enviar ejemplo push al móvil">
+                                                <i class="ti ti-send"></i>
+                                            </button>
                                             <button wire:click="abrirModalEditar({{ $tipo->id }})"
                                                     class="btn btn-sm btn-icon btn-label-primary rounded-circle"
                                                     title="Editar">
