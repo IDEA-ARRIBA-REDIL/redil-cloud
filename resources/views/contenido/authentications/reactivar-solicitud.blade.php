@@ -8,83 +8,66 @@ $configData = Helper::appClasses();
 @section('title', 'Reactivar Cuenta')
 
 @section('vendor-style')
-<!-- Vendor -->
-@vite(['resources/assets/vendor/libs/@form-validation/umd/styles/index.min.css'])
 @endsection
 
 @section('page-style')
-<!-- Page -->
-@vite(['resources/assets/vendor/scss/pages/page-auth.scss'])
 @endsection
 
 @section('vendor-script')
-@vite([
-'resources/assets/vendor/libs/@form-validation/umd/bundle/popular.min.js',
-'resources/assets/vendor/libs/@form-validation/umd/plugin-bootstrap5/index.min.js',
-'resources/assets/vendor/libs/@form-validation/umd/plugin-auto-focus/index.min.js',
-])
 @endsection
 
 @section('page-script')
-@vite(['resources/assets/js/pages-auth.js'])
 @endsection
 
 @section('content')
-<div class="authentication-wrapper authentication-cover bg-login-left">
-  <div class="authentication-inner row">
 
+<div class="d-flex align-items-center min-vh-100">
+    <div class="container">
+        <div class="row">
+            <div class="col-12 col-lg-12 d-flex align-items-center">
+                <div class="mx-auto my-auto text-center" style="max-width: 480px;">
+                    <img src="{{ Storage::disk('global_media')->url('confirmacion-exitosa-email.png') }}" class="w-50 p-0 mb-3" alt="Reactivar cuenta">
+                    <h2 class="text-black fw-bold mb-0">Reactivar cuenta</h2>
 
-    <!-- Formulario de Reactivación -->
-    <div class="d-flex col-12 col-lg-5 align-items-center p-sm-12 p-6 ">
-      <div class="w-px-400 mx-auto mt-2 mt-lg-3 pt-5">
+                    <p class="text-black mt-1 mb-3">
+                      Ingresa tu correo electrónico y te enviaremos un enlace temporal para restaurar tu cuenta dada de baja.
+                    </p>
 
-        <!-- Logo -->
-        <div class="app-brand demo d-flex">
-          <a href="{{url('/')}}" class="app-brand-link gap-0 d-flex align-self-end">
-             <span class=" d-none app-brand-logo demo">
-              @include('_partials.macros',["height"=>"50px", "width"=>"50px", "fill"=> "#3772e4" ])
-            </span>
-            <span class=" menu-text fw-bold h1 titulo-login">{{config('variables.templateName')}}</span>
-          </a>
+                    @include('layouts.status-msn')
+
+                    @error('email')
+                        <div class="alert alert-danger ti-12px mt-2 py-2">
+                            <i class="ti ti-circle-x me-1"></i> {{ $message }}
+                        </div>
+                    @enderror
+
+                    <form id="formReactivacion" role="form" class="forms-sample mt-3" method="POST" action="{{ route('auth.reactivar.enviar') }}">
+                      @csrf
+
+                      <div class="row text-start">
+                        <!-- email -->
+                        <div class="mb-3 col-12">
+                          <label for="email" class="form-label text-muted">Correo electrónico</label>
+                          <input id="email" name="email" value="{{ old('email', $email ?? '') }}" type="email" placeholder="Ingresa tu correo" class="form-control" autofocus required/>
+                        </div>
+                      </div>
+
+                      <div class="d-grid gap-2 d-sm-flex justify-content-center mt-3">
+                        <button type="submit" class="btn btn-primary rounded-pill px-5 py-2">
+                          <span class="align-middle me-sm-1 me-0">Enviar enlace</span>
+                        </button>
+
+                        <a href="{{ route('login') }}" class="btn btn-outline-secondary waves-effect rounded-pill px-5 py-2">
+                          <span class="align-middle me-sm-1 me-0">Volver</span>
+                        </a>
+                      </div>
+
+                    </form>
+
+                </div>
+            </div>
         </div>
-        <!-- /Logo -->
-
-        <h3 class=" mb-1 d-none">{{config('variables.templateName')}}</h3>
-        <p class="text-muted fw-light p-0 titulo-descripcion" >Ingresa tu correo para recibir un enlace temporal que restaurará tu cuenta dada de baja.</p>
-
-        <form id="formReactivacion" class="mb-3" action="{{ route('auth.reactivar.enviar') }}" method="POST">
-          @csrf
-
-          @include('layouts.status-msn')
-
-          <div class="mb-2">
-            <label for="email" class="form-label d-none">Correo Electrónico</label>
-            <input type="email" class="form-control input-login" id="email" name="email" value="{{ old('email', $email ?? '') }}" placeholder="Tu Correo Electrónico" autofocus required>
-          </div>
-          
-          <div class="mt-5">
-            <button class="btn rounded-pill btn-primary d-grid w-100 titulo-descripcion">
-              Enviar enlace de reactivación
-            </button>
-          </div>
-          <div class="mt-3 text-center">
-            <a href="{{ route('login') }}" class="d-flex align-items-center btn btn-secondary justify-content-center">
-              <i class="ti ti-chevron-left scaleX-n1-rtl"></i> Volver al inicio de sesión
-            </a>
-          </div>
-        </form>
-
-      </div>
     </div>
-    <!-- /Formulario de Reactivación -->
-
-     <!-- /Left Text -->
-     <div class="d-none d-lg-flex col-lg-7 p-0">
-      <div class="auth-cover-bg auth-cover-bg-color d-flex justify-content-center align-items-center"  style="background-image: url({{ asset('assets/img/illustrations/bg-redil2.jpg') }}); background-size: cover;">
-
-      </div>
-    </div>
-    <!-- /Left Text -->
-  </div>
 </div>
+
 @endsection
