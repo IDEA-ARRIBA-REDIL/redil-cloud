@@ -172,13 +172,14 @@
                     </div>
 
                     <div class="col-md-4">
-                        <label class="form-label" for="faviconAppFile">Favicon (.ico o .png)</label>
+                        <label class="form-label" for="faviconAppFile">Favicon e ícono PWA (.png o .ico)</label>
                         @if($faviconAppFile && str_contains($faviconAppFile->getMimeType(), 'image'))
                             <img src="{{ $faviconAppFile->temporaryUrl() }}" class="d-block rounded border mb-3 p-2 bg-light" alt="Vista previa del favicon" style="width: 64px; height: 64px; object-fit: contain;">
                         @elseif($faviconAppUrl)
                             <img src="{{ $faviconAppUrl }}" class="d-block rounded border mb-3 p-2 bg-light" alt="Favicon actual" style="width: 64px; height: 64px; object-fit: contain;">
                         @endif
                         <input id="faviconAppFile" type="file" class="form-control" wire:model="faviconAppFile" accept=".ico,image/png" @disabled(! $planIncluyeLogo)>
+                        <div class="form-text">También se usa como ícono de la PWA al instalar la app en el móvil (recomendado PNG cuadrado 512 × 512 px).</div>
                         <div wire:loading wire:target="faviconAppFile" class="small text-muted mt-1">Cargando archivo...</div>
                         @error('faviconAppFile') <span class="text-danger small">{{ $message }}</span> @enderror
                     </div>
