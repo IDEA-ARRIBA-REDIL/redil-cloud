@@ -123,6 +123,32 @@
             </div>
         </div>
 
+        <div class="card mb-4">
+            <div class="card-header border-bottom">
+                <h5 class="mb-0">Enlace externo en el login</h5>
+            </div>
+            <div class="card-body pt-4">
+                <p class="text-muted small mb-3">
+                    Opcional. Muestra un botón en el panel de acceso para redirigir a la página web, transmisión en vivo u otro sitio de tu iglesia (solo visible cuando la personalización o marca blanca está activa).
+                </p>
+                <div class="row g-3">
+                    <div class="col-md-5">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <label class="form-label" for="externalLinkText">Texto corto del enlace</label>
+                            <small class="text-muted">{{ mb_strlen($externalLinkText) }}/100</small>
+                        </div>
+                        <input id="externalLinkText" type="text" class="form-control" wire:model.live="externalLinkText" maxlength="100" placeholder="Ej: Señal en vivo o Visita nuestra web">
+                        @error('externalLinkText') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
+                    </div>
+                    <div class="col-md-7">
+                        <label class="form-label" for="externalLinkUrl">URL de destino</label>
+                        <input id="externalLinkUrl" type="url" class="form-control" wire:model="externalLinkUrl" maxlength="2048" placeholder="https://tuiglesia.com">
+                        @error('externalLinkUrl') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <button class="btn btn-primary" type="submit" wire:loading.attr="disabled" wire:target="guardar,imagenIzquierda,nuevaImagen">
             <span wire:loading.remove wire:target="guardar">Guardar cambios</span><span wire:loading wire:target="guardar">Guardando...</span>
         </button>

@@ -24,10 +24,17 @@ class PersonalizacionLogin extends Component
     /** @var array<int, string|null> */
     public array $slideUrls = [];
 
+    public string $externalLinkText = '';
+
+    public string $externalLinkUrl = '';
+
     public function mount(): void
     {
         $this->authorizeAccess();
-        $this->intervalo = $this->personalizacion()->carousel_interval_ms;
+        $personalizacion = $this->personalizacion();
+        $this->intervalo = $personalizacion->carousel_interval_ms;
+        $this->externalLinkText = (string) ($personalizacion->external_link_text ?? '');
+        $this->externalLinkUrl = (string) ($personalizacion->external_link_url ?? '');
         $this->loadSlideUrls();
     }
 
@@ -39,6 +46,13 @@ class PersonalizacionLogin extends Component
             'nuevaImagen' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:max_width=6000,max_height=6000'],
             'intervalo' => ['required', 'integer', 'min:3000', 'max:15000'],
             'slideUrls.*' => ['nullable', 'url:http,https', 'max:2048'],
+            'externalLinkText' => ['nullable', 'string', 'max:100', 'required_with:externalLinkUrl'],
+            'externalLinkUrl' => ['nullable', 'url:http,https', 'max:2048', 'required_with:externalLinkText'],
+        ], [
+            'externalLinkText.max' => 'El texto del enlace no puede superar los 100 caracteres.',
+            'externalLinkText.required_with' => 'Escribe un texto corto para mostrar el enlace.',
+            'externalLinkUrl.url' => 'Ingresa una URL válida que comience por http:// o https://.',
+            'externalLinkUrl.required_with' => 'Ingresa la URL de destino para el enlace.',
         ]);
 
         $personalizacion = $this->personalizacion();
@@ -59,6 +73,10 @@ class PersonalizacionLogin extends Component
                 }
 
                 $personalizacion->carousel_interval_ms = $this->intervalo;
+                $textoEnlace = trim($this->externalLinkText);
+                $urlEnlace = trim($this->externalLinkUrl);
+                $personalizacion->external_link_text = $textoEnlace !== '' ? $textoEnlace : null;
+                $personalizacion->external_link_url = $urlEnlace !== '' ? $urlEnlace : null;
                 $personalizacion->save();
 
                 foreach ($personalizacion->imagenes()->get() as $slide) {

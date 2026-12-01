@@ -197,6 +197,20 @@ $configData = Helper::appClasses();
           </p>
         </div>
 
+        @if(! empty($loginBranding['external_link']))
+          <div class="text-center mt-4">
+            <a
+              href="{{ $loginBranding['external_link']['url'] }}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-light rounded-pill shadow-sm px-4 py-2 fw-semibold d-inline-flex align-items-center gap-2"
+            >
+              <i class="ti ti-external-link"></i>
+              <span>{{ $loginBranding['external_link']['text'] }}</span>
+            </a>
+          </div>
+        @endif
+
       </div>
     </div>
     <!-- /Login -->

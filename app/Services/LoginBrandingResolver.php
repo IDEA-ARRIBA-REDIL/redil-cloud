@@ -13,7 +13,7 @@ class LoginBrandingResolver
     public function __construct(private readonly BrandingEntitlementService $entitlementService) {}
 
     /**
-     * @return array{left_image_url: ?string, slides: array<int, array{url: string, alt: string, link_url: ?string}>, interval: int, custom: bool}
+     * @return array{left_image_url: ?string, slides: array<int, array{url: string, alt: string, link_url: ?string}>, interval: int, custom: bool, external_link: ?array{text: string, url: string}}
      */
     public function resolve(): array
     {
@@ -29,6 +29,7 @@ class LoginBrandingResolver
         $interval = $defaults?->carousel_interval_ms ?? 6000;
         $custom = false;
         $tenantHasLeftImage = false;
+        $externalLink = null;
 
         if ($this->entitlementService->canCustomize()) {
             $personalizacion = LoginPersonalizacion::query()
@@ -52,7 +53,14 @@ class LoginBrandingResolver
                     $interval = $personalizacion->carousel_interval_ms;
                 }
 
-                $custom = $tenantHasLeftImage || $customSlides !== [];
+                if (filled($personalizacion->external_link_text) && filled($personalizacion->external_link_url)) {
+                    $externalLink = [
+                        'text' => (string) $personalizacion->external_link_text,
+                        'url' => (string) $personalizacion->external_link_url,
+                    ];
+                }
+
+                $custom = $tenantHasLeftImage || $customSlides !== [] || $externalLink !== null;
             }
         }
 
@@ -73,6 +81,7 @@ class LoginBrandingResolver
             'slides' => $slides,
             'interval' => max(3000, min(15000, $interval)),
             'custom' => $custom,
+            'external_link' => $externalLink,
         ];
     }
 
