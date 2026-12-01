@@ -242,7 +242,56 @@ window.asignarAsistente = function(grupoId, idUsuario) {
   </div>
 
 
-  <div id="map" class="border-0 shadow-sm w-100 h-75 my-5">
+  <div class="pb-4" style="padding-bottom: 30px !important;">
+    <div id="map" class="border-0 shadow-sm rounded-3 w-100 my-4" style="height: 62vh; min-height: 460px;">
+    </div>
+
+    @php
+      $tiposConvencion = $tiposDeGrupo->where('visible_mapa_asignacion', true);
+      $rutaAlmacenamientoPin = $configuracion && $configuracion->ruta_almacenamiento
+        ? trim($configuracion->ruta_almacenamiento, '/').'/'
+        : '';
+    @endphp
+
+    @if($tiposConvencion->isNotEmpty())
+      <div class="card border shadow-sm rounded-3 mt-4 mb-0">
+        <div class="card-body py-3 px-4">
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+            <h6 class="mb-0 fw-semibold text-black">
+              <i class="ti ti-map-pin me-1 text-primary"></i> Convenciones de tipos de grupo
+            </h6>
+            <small class="text-muted">Identifica cada tipo de grupo según su marcador en el mapa</small>
+          </div>
+          <div class="d-flex flex-wrap gap-3">
+            @foreach($tiposConvencion as $tipoGrupoItem)
+              @php
+                $geoIconoItem = (string) ($tipoGrupoItem->geo_icono ?? '');
+                $urlPinItem = null;
+                if ($geoIconoItem !== '') {
+                    if (\Illuminate\Support\Facades\Storage::disk('public')->exists($rutaAlmacenamientoPin.'img/pines-mapa/'.$geoIconoItem)) {
+                        $urlPinItem = tenant_asset('img/pines-mapa/'.$geoIconoItem);
+                    } elseif (\Illuminate\Support\Facades\Storage::disk('global_media')->exists('pines-mapa/'.$geoIconoItem)) {
+                        $urlPinItem = \Illuminate\Support\Facades\Storage::disk('global_media')->url('pines-mapa/'.$geoIconoItem);
+                    }
+                }
+                $colorPinItem = $tipoGrupoItem->color ?: '#ff851b';
+              @endphp
+              <div class="d-inline-flex align-items-center gap-2 px-3 py-2 rounded-3 border bg-light bg-opacity-50">
+                @if($urlPinItem)
+                  <img src="{{ $urlPinItem }}" alt="{{ $tipoGrupoItem->nombre }}" style="width: 22px; height: 28px; object-fit: contain;">
+                @else
+                  <svg width="20" height="26" viewBox="0 0 32 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <path d="M16 1C7.716 1 1 7.716 1 16c0 10.5 15 24.5 15 24.5S31 26.5 31 16C31 7.716 24.284 1 16 1z" fill="{{ $colorPinItem }}" stroke="#ffffff" stroke-width="2"/>
+                    <circle cx="16" cy="15" r="6" fill="#ffffff"/>
+                  </svg>
+                @endif
+                <span class="fw-medium text-black small">{{ $tipoGrupoItem->nombre }}</span>
+              </div>
+            @endforeach
+          </div>
+        </div>
+      </div>
+    @endif
   </div>
 
 
