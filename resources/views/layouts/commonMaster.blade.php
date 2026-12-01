@@ -45,11 +45,20 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <!-- Canonical SEO -->
     <link rel="canonical" href="{{ config('variables.productPage') ? config('variables.productPage') : '' }}">
+    @php
+        $pwaCacheVersion = substr(md5(implode('|', [
+            (string) ($configuracion?->nombre_app_personalizado ?? ''),
+            (string) ($configuracion?->favicon_app ?? ''),
+            (string) ($configuracion?->logo_app ?? ''),
+            (string) ($configuracion?->logo_app_negro ?? ''),
+            (string) ($configuracion?->updated_at ?? ''),
+        ])), 0, 8);
+    @endphp
     <!-- Favicon -->
      @if ($configuracion && $configuracion->logo_personalizado && $configuracion->favicon_app)
-    <link rel="icon" type="image/x-icon" href="{{ tenant_asset('img/branding/'.$configuracion->favicon_app) }}?v=2" />
+    <link rel="icon" type="image/x-icon" href="{{ tenant_asset('img/branding/'.$configuracion->favicon_app) }}?v={{ $pwaCacheVersion }}" />
   @else
-    <link rel="icon" type="image/x-icon" href="{{ Storage::disk('global_media')->url('favicon-redil.ico') }}?v=2" />
+    <link rel="icon" type="image/x-icon" href="{{ Storage::disk('global_media')->url('favicon-redil.ico') }}?v={{ $pwaCacheVersion }}" />
   @endif
 
     <!-- PWA Config (Estrategia Segura) -->
@@ -57,8 +66,8 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="{{ config('variables.templateName') }}">
-    <link rel="apple-touch-icon" href="{{ url('/pwa-icon.png') }}?v=2">
-    <link rel="manifest" href="{{ url('/manifest.json') }}?v=2">
+    <link rel="apple-touch-icon" href="{{ url('/pwa-icon.png') }}?v={{ $pwaCacheVersion }}">
+    <link rel="manifest" href="{{ url('/manifest.json') }}?v={{ $pwaCacheVersion }}">
     <script src="https://code.jquery.com/jquery-3.7.1.js" integrity="sha256-eKhayi8LEQwp4NKxN+CfCh+3qOVUtJn3QNZ0TciWLP4="
         crossorigin="anonymous"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
