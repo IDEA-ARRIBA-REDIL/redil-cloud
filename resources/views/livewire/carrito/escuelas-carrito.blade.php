@@ -472,11 +472,19 @@
 
                     <div>
                         @if ($pasoActual < $totalPasos)
-                            <button type="button" class="btn btn-primary rounded-pill px-4 px-sm-5 fw-bold" wire:click="siguientePaso">
+                            <button type="button"
+                                class="btn btn-primary rounded-pill px-4 px-sm-5 fw-bold"
+                                wire:click="siguientePaso"
+                                wire:loading.attr="disabled"
+                                @disabled(! $horarioSeleccionado)>
                                 Siguiente <i class="ti ti-chevron-right ms-1"></i>
                             </button>
                         @else
-                            <button type="button" class="btn btn-success rounded-pill px-4 px-sm-5 fw-bold" wire:click="crearMatricula">
+                            <button type="button"
+                                class="btn btn-success rounded-pill px-4 px-sm-5 fw-bold"
+                                wire:click="crearMatricula"
+                                wire:loading.attr="disabled"
+                                @disabled(! $horarioSeleccionado)>
                                 <i class="ti ti-check me-1"></i> Finalizar Matrícula
                             </button>
                         @endif

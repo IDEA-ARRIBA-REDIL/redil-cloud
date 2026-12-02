@@ -80,6 +80,31 @@ class Destinatario extends Component
         $this->dispatch('sede-seleccionada', id: $id);
     }
 
+    public function volverAtras()
+    {
+        $compra = Compra::where('user_id', auth()->id())
+            ->where('actividad_id', $this->actividad->id)
+            ->latest('id')
+            ->first();
+
+        if ($this->actividad->tipo && $this->actividad->tipo->tipo_escuelas) {
+            return redirect()->route('carrito.escuelasCarrito', [
+                'compra' => $compra?->id ?? 0,
+                'actividad' => $this->actividad,
+                'primeraVez' => $compra ? 0 : 1,
+            ]);
+        }
+
+        if ($this->actividad->elementos->count() > 0 && $compra) {
+            return redirect()->route('carrito.formulario', [
+                'compra' => $compra,
+                'actividad' => $this->actividad,
+            ]);
+        }
+
+        return redirect()->route('carrito.carrito', ['actividad' => $this->actividad]);
+    }
+
     public function procesarPago()
     {
         if (! $this->sedeSeleccionadaId) {
@@ -92,17 +117,24 @@ class Destinatario extends Component
             return;
         }
 
-        // Buscar o crear la compra
+        $usuario = auth()->user();
+
+        // Buscar o crear la compra incluyendo los campos obligatorios del comprador
         $compra = Compra::firstOrCreate(
             [
-                'user_id' => auth()->id(),
+                'user_id' => $usuario->id,
                 'actividad_id' => $this->actividad->id,
                 'estado' => 1, // Pendiente
             ],
             [
                 'fecha' => now(),
                 'valor' => 0, // Se calculará después o ya viene calculado
-                'moneda_id' => 1, // Default
+                'moneda_id' => $this->actividad->monedas()->first()?->id ?? 1,
+                'nombre_completo_comprador' => $usuario->nombre(3),
+                'identificacion_comprador' => $usuario->identificacion ?? '',
+                'telefono_comprador' => $usuario->telefono_movil ?: '111111111',
+                'email_comprador' => $usuario->email ?? '',
+                'metodo_pago_id' => 0,
             ]
         );
 

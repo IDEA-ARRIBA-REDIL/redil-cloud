@@ -267,9 +267,9 @@ document.addEventListener('livewire:initialized', function() {
 
   <div class="w-100 fixed-bottom py-3 px-6 px-sm-0 border-top shadow-sm" style="background-color: #FFF; z-index: 1040;">
         <div class="col-12 col-sm-8 offset-sm-2 col-lg-8 offset-lg-2 d-flex justify-content-between align-items-center">
-            <a class="btn btn-outline-secondary rounded-pill px-5">
+            <button type="button" wire:click="volverAtras" class="btn btn-outline-secondary rounded-pill px-5">
                 <i class="ti ti-arrow-left me-1"></i> Anterior
-            </a>
+            </button>
             <button wire:click="procesarPago" class="btn btn-primary rounded-pill px-5">
                 Pagar <i class="ti ti-arrow-right ms-1"></i>
             </button>

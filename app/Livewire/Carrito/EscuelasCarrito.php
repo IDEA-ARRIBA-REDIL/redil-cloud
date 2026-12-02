@@ -244,7 +244,9 @@ class EscuelasCarrito extends Component
 
     public function crearMatricula()
     {
-        // 1. VALIDACIÓN INICIAL (Si estamos en el paso 1, ya se validó en siguientePaso)
+        // 1. VALIDACIÓN INICIAL (Asegura sede y horario también cuando totalPasos == 1)
+        $this->validate();
+
         if ($this->pasoActual == 2) {
             // --- VALIDACIÓN DE CAMPOS OBLIGATORIOS ---
             foreach ($this->elementosFormulario as $elemento) {
