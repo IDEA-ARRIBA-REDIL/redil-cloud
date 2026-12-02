@@ -171,7 +171,12 @@
                                                             wire:model="tipoPagoSeleccionado"
                                                             :checked="activeTab === '{{ $tipo->id }}'">
                                                         <span class="custom-option-body">
-                                                            <img style="    width: 50px !important;" src="{{ tenant_asset('tipos-pagos/fondos/' . $tipo->fondo) }}?v={{ time() }}" alt="">
+                                                            @php
+                                                                $imagenTipoPago = $tipo->fondo_url ?? $tipo->logo_url;
+                                                            @endphp
+                                                            @if ($imagenTipoPago)
+                                                                <img style="width: 50px !important;" src="{{ $imagenTipoPago }}" alt="{{ $tipo->nombre }}">
+                                                            @endif
                                                             <span
                                                                 class="ms-4 fw-medium text-heading">{{ $tipo->nombre }}</span>
                                                         </span>
