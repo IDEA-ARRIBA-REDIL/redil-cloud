@@ -189,9 +189,13 @@ class HorariosMateria extends Component
     {
         $this->resetValidation();
         $this->horarioEditando = $horario;
-        $this->sedeAula = $horario->aula->sede->id;
-        $this->buscarAulas($this->sedeAula);
-        $this->aula_id = $horario->aula_id;
+        $this->sedeAula = $horario->aula?->sede?->id;
+        if ($this->sedeAula) {
+            $this->buscarAulas($this->sedeAula);
+        } else {
+            $this->aulas = [];
+        }
+        $this->aula_id = $horario->aula ? $horario->aula_id : null;
         $this->dia = $horario->dia;
         $this->cupos_iniciales = $horario->capacidad;
         $this->cupos_limite = $horario->capacidad_limite;

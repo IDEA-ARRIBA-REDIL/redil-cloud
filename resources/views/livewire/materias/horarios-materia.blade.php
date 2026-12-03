@@ -95,15 +95,16 @@
 
                                         <i class="ti ti-home-2"></i>
                                         @php
-                                            $tipoAula = \App\Models\TipoAula::find($horario->aula->tipo_aula_id);
+                                            $tipoAula = $horario->aula?->tipo
+                                                ?? ($horario->aula?->tipo_aula_id ? \App\Models\TipoAula::find($horario->aula->tipo_aula_id) : null);
                                         @endphp
                                         <small class="text-black text-start"><b>Tipo Aula:
-                                            </b>{{ $tipoAula->nombre }}</small>
+                                            </b>{{ $tipoAula?->nombre ?? 'Sin asignar' }}</small>
                                     </div>
                                     <div class="d-flex flex-row">
                                         <i class="ti ti-building me-2"></i>
                                         <small class="text-black text-start"><b>Sede:
-                                            </b>{{ $horario->aula->sede->nombre }}</small>
+                                            </b>{{ $horario->aula?->sede?->nombre ?? 'Sin sede' }}</small>
                                     </div>
                                 </div>
                             </div>
@@ -112,7 +113,7 @@
 
                                     <i class="ti ti-building me-2"></i>
                                     <small class="text-black text-start"><b>Aula: </b>
-                                        {{ $horario->aula->nombre }}</small>
+                                        {{ $horario->aula?->nombre ?? 'Aula eliminada' }}</small>
                                 </div>
                                 <div class="d-flex flex-row">
                                     <i class="ti ti-abacus me-2"></i>
