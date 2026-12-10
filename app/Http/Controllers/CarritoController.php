@@ -903,6 +903,27 @@ class CarritoController extends Controller
             $configuracion = Configuracion::find(1);
             $iglesia = Iglesia::find(1);
 
+            $logo = null;
+            if ($iglesia) {
+                foreach (array_filter([$iglesia->logo_negro, $iglesia->logo]) as $archivoLogo) {
+                    $rutaLogo = 'img/iglesia/'.basename($archivoLogo);
+                    $contenidoLogo = null;
+                    if (Storage::exists($rutaLogo)) {
+                        $contenidoLogo = Storage::get($rutaLogo);
+                    } elseif (Storage::disk('public')->exists($rutaLogo)) {
+                        $contenidoLogo = Storage::disk('public')->get($rutaLogo);
+                    }
+
+                    if ($contenidoLogo) {
+                        $mimeLogo = (new \finfo(FILEINFO_MIME_TYPE))->buffer($contenidoLogo);
+                        if (in_array($mimeLogo, ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], true)) {
+                            $logo = 'data:'.$mimeLogo.';base64,'.base64_encode($contenidoLogo);
+                            break;
+                        }
+                    }
+                }
+            }
+
             // Lógica QR (reutilizada)
             $user = $pago->compra->user;
             if ($user) {
@@ -949,6 +970,7 @@ class CarritoController extends Controller
                 'matricula' => $matricula,
                 'configuracion' => $configuracion,
                 'iglesia' => $iglesia,
+                'logo' => $logo,
                 'titulo' => $titulo,
                 'mensaje' => $mensaje,
                 'colorEncabezado' => $colorEncabezado,

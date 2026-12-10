@@ -165,7 +165,9 @@
     <table class="header-table">
         <tr>
             <td style="width: 60%;">
-                @if(isset($iglesia->logo) && !empty($iglesia->logo) && file_exists(public_path('storage/tenant' . tenant('id') . '/img/iglesia/' . $iglesia->logo)))
+                @if(!empty($logo))
+                    <img src="{{ $logo }}" class="logo" alt="Logo">
+                @elseif(isset($iglesia->logo) && !empty($iglesia->logo) && file_exists(public_path('storage/tenant' . tenant('id') . '/img/iglesia/' . $iglesia->logo)))
                     <img src="{{ public_path('storage/tenant' . tenant('id') . '/img/iglesia/' . $iglesia->logo) }}" class="logo" alt="Logo">
                 @else
                     <h1 class="org-name">{{ $iglesia->nombre ?? 'REDIL CLOUD' }}</h1>
