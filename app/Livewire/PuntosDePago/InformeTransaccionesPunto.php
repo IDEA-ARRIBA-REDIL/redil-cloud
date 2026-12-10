@@ -73,7 +73,7 @@ class InformeTransaccionesPunto extends Component
         // Y filtramos por fecha y estado de la COMPRA asociada
 
         $query = Pago::query()
-            ->with(['compra.user', 'caja.usuario', 'tipoPago'])
+            ->with(['compra.user', 'compra.actividad', 'compra.inscripciones.categoriaActividad', 'caja.usuario', 'tipoPago'])
             ->whereIn('registro_caja_id', $this->cajasSeleccionadas)
             ->whereBetween(DB::raw('DATE(created_at)'), [$this->fechaInicio, $this->fechaFin]);
 
@@ -90,32 +90,78 @@ class InformeTransaccionesPunto extends Component
             });
         }
 
-        // 2. Calcular Métricas Globales (antes de paginar)
-        // Clonamos el query para no afectar la paginación
-        $metricsQuery = clone $query;
-        $this->totalIngresos = $metricsQuery->sum('valor');
-        $this->totalTransacciones = $metricsQuery->count();
+        // 2. Calcular Métricas Globales y Desgloses (antes de paginar)
+        $pagosMetricas = (clone $query)->get();
+        $this->totalIngresos = $pagosMetricas->sum('valor');
+        $this->totalTransacciones = $pagosMetricas->count();
 
-        // 3. Calcular Totales por Caja
-        // Usamos raw query o colección para agrupar
-        $porCaja = clone $query;
-        $this->totalPorCaja = $porCaja->select('registro_caja_id', DB::raw('SUM(valor) as total'), DB::raw('COUNT(*) as cantidad'))
+        $totalEfectivo = $pagosMetricas
+            ->filter(fn ($p) => str_contains(strtolower($p->tipoPago->nombre ?? ''), 'efectivo'))
+            ->sum('valor');
+        $totalDatafono = $pagosMetricas
+            ->filter(fn ($p) => ! str_contains(strtolower($p->tipoPago->nombre ?? ''), 'efectivo'))
+            ->sum('valor');
+
+        // 3. Calcular Totales por Caja con porcentaje
+        $this->totalPorCaja = $pagosMetricas
             ->groupBy('registro_caja_id')
-            ->get()
-            ->mapWithKeys(function ($item) {
-                $caja = $this->todasLasCajas->find($item->registro_caja_id);
-                return [$item->registro_caja_id => [
-                    'nombre' => $caja ? $caja->nombre : 'Caja #'.$item->registro_caja_id,
-                    'total' => $item->total,
-                    'cantidad' => $item->cantidad
-                ]];
-            });
+            ->map(function ($group, $cajaId) {
+                $caja = $this->todasLasCajas->find($cajaId);
+                $totalVal = $group->sum('valor');
+                $porcentaje = $this->totalIngresos > 0 ? round(($totalVal / $this->totalIngresos) * 100, 1) : 0;
 
-        // 4. Obtener listado paginado
+                return [
+                    'nombre' => $caja ? $caja->nombre : 'Caja #'.$cajaId,
+                    'total' => $totalVal,
+                    'cantidad' => $group->count(),
+                    'porcentaje' => $porcentaje,
+                ];
+            })
+            ->sortByDesc('total');
+
+        // 4. Desglose por Actividad / Escuela
+        $desgloseActividades = $pagosMetricas
+            ->groupBy(fn ($p) => $p->compra->actividad->nombre ?? 'Sin Actividad')
+            ->map(function ($group, $nombreActividad) {
+                $totalVal = $group->sum('valor');
+                $porcentaje = $this->totalIngresos > 0 ? round(($totalVal / $this->totalIngresos) * 100, 1) : 0;
+
+                return [
+                    'nombre' => $nombreActividad,
+                    'total' => $totalVal,
+                    'cantidad' => $group->count(),
+                    'porcentaje' => $porcentaje,
+                ];
+            })
+            ->sortByDesc('total')
+            ->values();
+
+        // 5. Desglose por Método de Pago
+        $desgloseMetodosPago = $pagosMetricas
+            ->groupBy(fn ($p) => $p->tipoPago->nombre ?? 'Otro')
+            ->map(function ($group, $nombreMetodo) {
+                $totalVal = $group->sum('valor');
+                $porcentaje = $this->totalIngresos > 0 ? round(($totalVal / $this->totalIngresos) * 100, 1) : 0;
+
+                return [
+                    'nombre' => $nombreMetodo,
+                    'total' => $totalVal,
+                    'cantidad' => $group->count(),
+                    'porcentaje' => $porcentaje,
+                ];
+            })
+            ->sortByDesc('total')
+            ->values();
+
+        // 6. Obtener listado paginado
         $transacciones = $query->latest()->paginate(12);
 
         return view('livewire.puntos-de-pago.informe-transacciones-punto', [
-            'transacciones' => $transacciones
+            'transacciones' => $transacciones,
+            'totalEfectivo' => $totalEfectivo,
+            'totalDatafono' => $totalDatafono,
+            'desgloseActividades' => $desgloseActividades,
+            'desgloseMetodosPago' => $desgloseMetodosPago,
         ]);
     }
 }
