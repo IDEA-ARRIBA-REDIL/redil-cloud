@@ -866,7 +866,7 @@ class CarritoController extends Controller
         }
     }
 
-    public function descargarComprobantePago(Pago $pago)
+    public function descargarComprobantePago(Request $request, Pago $pago)
     {
         try {
             // Cargar relaciones del pago (excepto matrícula, que cargaremos manualmente para evitar error de tipos SQL)
@@ -966,6 +966,10 @@ class CarritoController extends Controller
             ]);
 
             $pdf->setPaper('a4', 'portrait');
+
+            if ($request->boolean('imprimir')) {
+                return $pdf->stream('Comprobante-Pago-'.$pago->id.'.pdf');
+            }
 
             return $pdf->download('Comprobante-Pago-'.$pago->id.'.pdf');
 

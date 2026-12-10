@@ -25,31 +25,6 @@
         body {
             overflow-x: hidden;
         }
-
-        @media print {
-            .no-print {
-                display: none !important;
-            }
-
-            body {
-                background: #fff !important;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-            }
-
-            .row.card,
-            .card,
-            .shadow {
-                box-shadow: none !important;
-                border: none !important;
-            }
-
-            .col-lg-8.col-xl-8.mx-auto {
-                width: 100% !important;
-                max-width: 100% !important;
-                flex: 0 0 100% !important;
-            }
-        }
     </style>
 @endsection
 
@@ -393,26 +368,34 @@
                 </div>
 
             </div>
-            <div class="row mb-5 no-print">
+            <div class="row mb-5">
                 <div class="col-12 d-flex flex-wrap justify-content-center gap-2">
                     @php
                         $pagoPrincipal = $compra->pagos->first();
                         $cajaId = $pagoPrincipal?->registro_caja_id ?? null;
                     @endphp
 
-                    {{-- Botón para imprimir el recibo --}}
-                    <button type="button" onclick="window.print()" class="btn btn-outline-secondary rounded-pill px-4">
-                        <i class="ti ti-printer me-1"></i>
-                        Imprimir
-                    </button>
-
-                    {{-- Botón para descargar el comprobante en PDF (ideal para enviar por WhatsApp) --}}
                     @if ($pagoPrincipal)
+                        {{-- Botón para abrir el comprobante PDF de 1 página listo para imprimir --}}
+                        <a href="{{ route('carrito.descargarComprobante', ['pago' => $pagoPrincipal->id, 'imprimir' => 1]) }}"
+                            target="_blank" rel="noopener noreferrer"
+                            class="btn btn-outline-secondary rounded-pill px-4">
+                            <i class="ti ti-printer me-1"></i>
+                            Imprimir
+                        </a>
+
+                        {{-- Botón para descargar el comprobante en PDF (ideal para enviar por WhatsApp) --}}
                         <a href="{{ route('carrito.descargarComprobante', $pagoPrincipal->id) }}"
                             class="btn btn-outline-danger rounded-pill px-4">
                             <i class="ti ti-file-type-pdf me-1"></i>
                             Descargar comprobante
                         </a>
+                    @else
+                        {{-- Respaldo si la compra no tiene pago asociado --}}
+                        <button type="button" onclick="window.print()" class="btn btn-outline-secondary rounded-pill px-4">
+                            <i class="ti ti-printer me-1"></i>
+                            Imprimir
+                        </button>
                     @endif
 
                     {{-- Botón para volver a la taquilla --}}
