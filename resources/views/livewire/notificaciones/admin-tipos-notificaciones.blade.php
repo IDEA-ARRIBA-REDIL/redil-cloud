@@ -114,6 +114,11 @@
                                                                 @php $cfg = $alcanceConfig[$a] ?? ['label' => $a, 'color' => 'bg-label-secondary']; @endphp
                                                                 <span class="badge {{ $cfg['color'] }}">{{ $cfg['label'] }}</span>
                                                             @endforeach
+                                                            @if($resumenCron = $tipo->resumenProgramacion())
+                                                                <span class="badge bg-label-dark" title="Cron: {{ $tipo->expresionCron() }} ({{ \App\Models\TipoNotificacion::ZONA_HORARIA_PROGRAMACION }})">
+                                                                    <i class="ti ti-clock me-1"></i>{{ $resumenCron }}
+                                                                </span>
+                                                            @endif
                                                         </div>
                                                         <div class="form-check form-switch m-0 flex-shrink-0" title="{{ $tipo->activo ? 'Activo' : 'Inactivo' }}">
                                                             <input class="form-check-input"
@@ -350,6 +355,63 @@
                                 <small class="text-success"><i class="ti ti-check me-1"></i>Aplica a todos los tipos de usuario.</small>
                             @endif
                             @error('tiposUsuarioIds.*') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
+                        </div>
+
+                        {{-- Programación automática (Cron / Cola) --}}
+                        <div class="col-12">
+                            <div class="p-3 border rounded-3 bg-light">
+                                <label class="form-label fw-semibold small d-flex align-items-center justify-content-between">
+                                    <span>
+                                        <i class="ti ti-clock-cog me-1 text-primary"></i>Programación automática (Cron)
+                                    </span>
+                                    @if($cronPreview = $this->vistaPreviaCron())
+                                        <code class="text-primary" style="font-size:0.75rem;">{{ $cronPreview }}</code>
+                                    @endif
+                                </label>
+
+                                <select wire:model.live="programacionTipo"
+                                        class="form-select @error('programacionTipo') is-invalid @enderror">
+                                    <option value="">Sin programación (se dispara por evento)</option>
+                                    @foreach(\App\Models\TipoNotificacion::programacionesDisponibles() as $valor => $etiqueta)
+                                        <option value="{{ $valor }}">{{ $etiqueta }}</option>
+                                    @endforeach
+                                </select>
+                                @error('programacionTipo') <div class="invalid-feedback">{{ $message }}</div> @enderror
+
+                                @if($programacionTipo === \App\Models\TipoNotificacion::PROGRAMACION_DIARIO)
+                                    <div class="mt-2">
+                                        <label class="form-label small fw-semibold mb-1">
+                                            Hora de ejecución ({{ \App\Models\TipoNotificacion::ZONA_HORARIA_PROGRAMACION }}) <span class="text-danger">*</span>
+                                        </label>
+                                        <input wire:model="programacionHora"
+                                               type="time"
+                                               class="form-control @error('programacionHora') is-invalid @enderror">
+                                        @error('programacionHora') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                                    </div>
+                                @elseif(in_array($programacionTipo, [\App\Models\TipoNotificacion::PROGRAMACION_CADA_MINUTOS, \App\Models\TipoNotificacion::PROGRAMACION_CADA_HORAS], true))
+                                    <div class="mt-2">
+                                        <label class="form-label small fw-semibold mb-1">
+                                            Ejecutar cada <span class="text-danger">*</span>
+                                        </label>
+                                        <div class="input-group">
+                                            <input wire:model="programacionIntervalo"
+                                                   type="number"
+                                                   min="1"
+                                                   max="{{ $programacionTipo === \App\Models\TipoNotificacion::PROGRAMACION_CADA_HORAS ? 23 : 59 }}"
+                                                   class="form-control @error('programacionIntervalo') is-invalid @enderror"
+                                                   placeholder="{{ $programacionTipo === \App\Models\TipoNotificacion::PROGRAMACION_CADA_HORAS ? 'Ej: 2' : 'Ej: 5' }}">
+                                            <span class="input-group-text">
+                                                {{ $programacionTipo === \App\Models\TipoNotificacion::PROGRAMACION_CADA_HORAS ? 'horas' : 'minutos' }}
+                                            </span>
+                                            @error('programacionIntervalo') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                                        </div>
+                                    </div>
+                                @endif
+
+                                <small class="text-muted d-block mt-2">
+                                    Define cada cuánto y a qué hora evalúa el Scheduler de Laravel esta notificación en la cola.
+                                </small>
+                            </div>
                         </div>
 
                         {{-- Activo --}}

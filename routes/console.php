@@ -15,7 +15,11 @@ Schedule::command('pagos:verificar-zonapagos')
 
 Schedule::command('reportes:notificar-pendientes')->everyThirtyMinutes();
 
-Schedule::command('notificaciones:cumpleanos')->dailyAt('08:00')->timezone('America/Bogota')->withoutOverlapping();
+// Evalúa cada minuto la programación configurada por cada iglesia para los avisos de cumpleaños.
+Schedule::command('notificaciones:cumpleanos --programado')
+    ->everyMinute()
+    ->timezone('America/Bogota')
+    ->withoutOverlapping();
 
 Schedule::command('licenses:check-expiry')->dailyAt('01:00')->withoutOverlapping()->onOneServer();
 

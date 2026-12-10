@@ -7,6 +7,8 @@ use App\Models\TipoNotificacion;
 use App\Models\TipoUsuario;
 use App\Notifications\NotificacionGeneral;
 use Illuminate\Events\Dispatcher;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -53,6 +55,12 @@ class AdminTiposNotificaciones extends Component
 
     public bool $activo = true;
 
+    public string $programacionTipo = '';
+
+    public string $programacionHora = TipoNotificacion::HORA_DEFECTO_CUMPLEANOS;
+
+    public ?int $programacionIntervalo = null;
+
     protected string $paginationTheme = 'bootstrap';
 
     protected function rules(): array
@@ -60,6 +68,8 @@ class AdminTiposNotificaciones extends Component
         $uniqueSlug = $this->editandoId
             ? 'unique:tipos_notificaciones,slug,'.$this->editandoId
             : 'unique:tipos_notificaciones,slug';
+
+        $maxIntervalo = $this->programacionTipo === TipoNotificacion::PROGRAMACION_CADA_HORAS ? 23 : 59;
 
         return [
             'slug' => ['required', 'string', 'max:100', $uniqueSlug],
@@ -74,6 +84,27 @@ class AdminTiposNotificaciones extends Component
             'tiposUsuarioIds' => ['nullable', 'array'],
             'tiposUsuarioIds.*' => ['integer', 'exists:tipo_usuarios,id'],
             'activo' => ['boolean'],
+            'programacionTipo' => [
+                'nullable',
+                Rule::in([
+                    '',
+                    TipoNotificacion::PROGRAMACION_DIARIO,
+                    TipoNotificacion::PROGRAMACION_CADA_MINUTOS,
+                    TipoNotificacion::PROGRAMACION_CADA_HORAS,
+                ]),
+            ],
+            'programacionHora' => [
+                'required_if:programacionTipo,'.TipoNotificacion::PROGRAMACION_DIARIO,
+                'nullable',
+                'date_format:H:i',
+            ],
+            'programacionIntervalo' => [
+                'required_if:programacionTipo,'.TipoNotificacion::PROGRAMACION_CADA_MINUTOS.','.TipoNotificacion::PROGRAMACION_CADA_HORAS,
+                'nullable',
+                'integer',
+                'min:1',
+                'max:'.$maxIntervalo,
+            ],
         ];
     }
 
@@ -87,11 +118,40 @@ class AdminTiposNotificaciones extends Component
         'alcance.*.in' => 'Alcance inválido.',
         'diasVigencia.min' => 'Mínimo 1 día de vigencia.',
         'diasVigencia.max' => 'Máximo 3650 días (10 años).',
+        'programacionTipo.in' => 'El tipo de programación seleccionado no es válido.',
+        'programacionHora.required_if' => 'Debes indicar la hora de ejecución (HH:MM).',
+        'programacionHora.date_format' => 'La hora debe tener el formato HH:MM (ej. 08:00).',
+        'programacionIntervalo.required_if' => 'Debes indicar cada cuántos minutos u horas se ejecutará.',
+        'programacionIntervalo.integer' => 'El intervalo debe ser un número entero.',
+        'programacionIntervalo.min' => 'El intervalo mínimo es 1.',
+        'programacionIntervalo.max' => 'El intervalo máximo es 59 para minutos o 23 para horas.',
     ];
 
     public function loadData(): void
     {
         $this->readyToLoad = true;
+    }
+
+    public function updatedProgramacionTipo(string $valor): void
+    {
+        if ($valor === TipoNotificacion::PROGRAMACION_DIARIO) {
+            if ($this->programacionHora === '') {
+                $this->programacionHora = TipoNotificacion::HORA_DEFECTO_CUMPLEANOS;
+            }
+            $this->programacionIntervalo = null;
+        } elseif ($valor === TipoNotificacion::PROGRAMACION_CADA_MINUTOS) {
+            $this->programacionIntervalo = $this->programacionIntervalo && $this->programacionIntervalo <= 59
+                ? $this->programacionIntervalo
+                : 5;
+        } elseif ($valor === TipoNotificacion::PROGRAMACION_CADA_HORAS) {
+            $this->programacionIntervalo = $this->programacionIntervalo && $this->programacionIntervalo <= 23
+                ? $this->programacionIntervalo
+                : 1;
+        } else {
+            $this->programacionIntervalo = null;
+        }
+
+        $this->resetValidation(['programacionTipo', 'programacionHora', 'programacionIntervalo']);
     }
 
     public function abrirModalCrear(): void
@@ -113,6 +173,9 @@ class AdminTiposNotificaciones extends Component
         $this->sedesIds = is_array($tipo->sedes_ids) ? array_map('intval', $tipo->sedes_ids) : [];
         $this->tiposUsuarioIds = is_array($tipo->tipos_usuario_ids) ? array_map('intval', $tipo->tipos_usuario_ids) : [];
         $this->activo = $tipo->activo;
+        $this->programacionTipo = (string) ($tipo->programacion_tipo ?? (isset(TipoNotificacion::ALCANCES_CUMPLEANOS[$tipo->slug]) ? TipoNotificacion::PROGRAMACION_DIARIO : ''));
+        $this->programacionHora = (string) ($tipo->programacion_hora ?? TipoNotificacion::HORA_DEFECTO_CUMPLEANOS);
+        $this->programacionIntervalo = $tipo->programacion_intervalo;
         $this->dispatch('abrir-modal-tipo-notificacion');
     }
 
@@ -130,19 +193,32 @@ class AdminTiposNotificaciones extends Component
 
         $this->validate();
 
+        $datos = [
+            'slug' => $this->slug,
+            'modulo' => $this->modulo,
+            'titulo' => $this->titulo,
+            'descripcion' => $this->descripcion ?: null,
+            'alcance' => $this->alcance,
+            'dias_vigencia' => $this->diasVigencia ?: null,
+            'sedes_ids' => empty($this->sedesIds) ? null : array_map('intval', $this->sedesIds),
+            'tipos_usuario_ids' => empty($this->tiposUsuarioIds) ? null : array_map('intval', $this->tiposUsuarioIds),
+            'activo' => $this->activo,
+        ];
+
+        if (Schema::hasColumns('tipos_notificaciones', ['programacion_tipo', 'programacion_hora', 'programacion_intervalo'])) {
+            $datos['programacion_tipo'] = $this->programacionTipo !== '' ? $this->programacionTipo : null;
+            $datos['programacion_hora'] = $this->programacionTipo === TipoNotificacion::PROGRAMACION_DIARIO
+                ? ($this->programacionHora ?: TipoNotificacion::HORA_DEFECTO_CUMPLEANOS)
+                : null;
+            $datos['programacion_intervalo'] = in_array($this->programacionTipo, [
+                TipoNotificacion::PROGRAMACION_CADA_MINUTOS,
+                TipoNotificacion::PROGRAMACION_CADA_HORAS,
+            ], true) ? $this->programacionIntervalo : null;
+        }
+
         TipoNotificacion::updateOrCreate(
             ['id' => $this->editandoId],
-            [
-                'slug' => $this->slug,
-                'modulo' => $this->modulo,
-                'titulo' => $this->titulo,
-                'descripcion' => $this->descripcion ?: null,
-                'alcance' => $this->alcance,
-                'dias_vigencia' => $this->diasVigencia ?: null,
-                'sedes_ids' => empty($this->sedesIds) ? null : array_map('intval', $this->sedesIds),
-                'tipos_usuario_ids' => empty($this->tiposUsuarioIds) ? null : array_map('intval', $this->tiposUsuarioIds),
-                'activo' => $this->activo,
-            ]
+            $datos
         );
 
         $this->dispatch('cerrar-modal-tipo-notificacion');
@@ -229,9 +305,26 @@ class AdminTiposNotificaciones extends Component
         session()->flash('success', "Push de ejemplo «{$datos['titulo']}» enviado al instante (aceptado en {$aceptados} de {$cantidad} dispositivos).");
     }
 
+    public function vistaPreviaCron(): ?string
+    {
+        if ($this->programacionTipo === '') {
+            return null;
+        }
+
+        $modelo = new TipoNotificacion([
+            'slug' => $this->slug,
+            'programacion_tipo' => $this->programacionTipo,
+            'programacion_hora' => $this->programacionHora,
+            'programacion_intervalo' => $this->programacionIntervalo,
+        ]);
+
+        return $modelo->expresionCron();
+    }
+
     private function resetForm(): void
     {
-        $this->reset(['editandoId', 'slug', 'modulo', 'titulo', 'descripcion', 'diasVigencia', 'sedesIds', 'tiposUsuarioIds', 'activo']);
+        $this->reset(['editandoId', 'slug', 'modulo', 'titulo', 'descripcion', 'diasVigencia', 'sedesIds', 'tiposUsuarioIds', 'activo', 'programacionTipo', 'programacionIntervalo']);
+        $this->programacionHora = TipoNotificacion::HORA_DEFECTO_CUMPLEANOS;
         $this->alcance = [TipoNotificacion::ALCANCE_INDIVIDUAL];
         $this->resetValidation();
     }
