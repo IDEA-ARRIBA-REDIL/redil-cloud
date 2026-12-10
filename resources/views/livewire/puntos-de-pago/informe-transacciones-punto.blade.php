@@ -1,81 +1,85 @@
 <div>
     <!-- Filtros de Búsqueda -->
-    <div class="mb-4">
-        <div class="row gx-3 gy-2 align-items-end">
-            @php
-                $hoy = \Carbon\Carbon::now()->format('Y-m-d');
-                $ayer = \Carbon\Carbon::yesterday()->format('Y-m-d');
-                $inicioMes = \Carbon\Carbon::now()->startOfMonth()->format('Y-m-d');
-                $finMes = \Carbon\Carbon::now()->endOfMonth()->format('Y-m-d');
-            @endphp
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-start">
+                @php
+                    $hoy = \Carbon\Carbon::now()->format('Y-m-d');
+                    $ayer = \Carbon\Carbon::yesterday()->format('Y-m-d');
+                    $inicioMes = \Carbon\Carbon::now()->startOfMonth()->format('Y-m-d');
+                    $finMes = \Carbon\Carbon::now()->endOfMonth()->format('Y-m-d');
+                @endphp
 
-            <!-- Rango de Fechas -->
-            <div class="col-12 col-md-4">
-                <label class="form-label">Rango de fechas</label>
-                <div class="input-group input-group-merge">
-                    <span class="input-group-text"><i class="ti ti-calendar"></i></span>
-                    <input type="date" wire:model.live="fechaInicio" class="form-control">
-                    <span class="input-group-text">a</span>
-                    <input type="date" wire:model.live="fechaFin" class="form-control">
+                <!-- Rango de Fechas -->
+                <div class="col-12 col-md-6">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label mb-0">Rango de fechas</label>
+                        <div class="d-flex gap-1">
+                            <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill"
+                                wire:click="$set('fechaInicio', '{{ $hoy }}'); $set('fechaFin', '{{ $hoy }}')">Hoy</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill"
+                                wire:click="$set('fechaInicio', '{{ $ayer }}'); $set('fechaFin', '{{ $ayer }}')">Ayer</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill"
+                                wire:click="$set('fechaInicio', '{{ $inicioMes }}'); $set('fechaFin', '{{ $finMes }}')">Este Mes</button>
+                        </div>
+                    </div>
+                    <div class="input-group">
+                        <input type="date" wire:model.live="fechaInicio" class="form-control">
+                        <span class="input-group-text">a</span>
+                        <input type="date" wire:model.live="fechaFin" class="form-control">
+                    </div>
                 </div>
-                <div class="mt-2 d-flex gap-1 flex-wrap">
-                    <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill"
-                        wire:click="$set('fechaInicio', '{{ $hoy }}'); $set('fechaFin', '{{ $hoy }}')">Hoy</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill"
-                        wire:click="$set('fechaInicio', '{{ $ayer }}'); $set('fechaFin', '{{ $ayer }}')">Ayer</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill"
-                        wire:click="$set('fechaInicio', '{{ $inicioMes }}'); $set('fechaFin', '{{ $finMes }}')">Este Mes</button>
-                </div>
-            </div>
 
-            <!-- Selección de Cajas -->
-            <div class="col-12 col-md-4">
-                <label class="form-label">Cajas</label>
-                <div wire:ignore>
-                    <select id="selectCajas" class="select2 form-select" multiple>
-                        @foreach($todasLasCajas as $caja)
-                            <option value="{{ $caja->id }}" {{ in_array($caja->id, $cajasSeleccionadas) ? 'selected' : '' }}>
-                                {{ $caja->nombre }}
-                            </option>
-                        @endforeach
+                <!-- Estado -->
+                <div class="col-12 col-md-6">
+                    <label class="form-label">Estado de Transacción</label>
+                    <select wire:model.live="estadoTransaccion" class="form-select">
+                        <option value="todos">Todas</option>
+                        <option value="aprobada">Aprobadas</option>
+                        <option value="anulada">Anuladas</option>
+                        <option value="pendiente">Pendientes</option>
                     </select>
                 </div>
-            </div>
 
-            @push('scripts')
-                <script>
-                    document.addEventListener('livewire:initialized', () => {
-                        const selectCajas = $('#selectCajas');
+                <!-- Selección de Cajas -->
+                <div class="col-12 col-md-6">
+                    <label class="form-label">Cajas</label>
+                    <div wire:ignore>
+                        <select id="selectCajas" class="select2 form-select" multiple>
+                            @foreach($todasLasCajas as $caja)
+                                <option value="{{ $caja->id }}" {{ in_array($caja->id, $cajasSeleccionadas) ? 'selected' : '' }}>
+                                    {{ $caja->nombre }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
 
-                        selectCajas.select2({
-                            placeholder: 'Selecciona las cajas',
-                            closeOnSelect: false,
-                            width: '100%'
+                @push('scripts')
+                    <script>
+                        document.addEventListener('livewire:initialized', () => {
+                            const selectCajas = $('#selectCajas');
+
+                            selectCajas.select2({
+                                placeholder: 'Selecciona las cajas',
+                                closeOnSelect: false,
+                                width: '100%'
+                            });
+
+                            selectCajas.on('change', function () {
+                                @this.set('cajasSeleccionadas', $(this).val());
+                            });
                         });
+                    </script>
+                @endpush
 
-                        selectCajas.on('change', function () {
-                            @this.set('cajasSeleccionadas', $(this).val());
-                        });
-                    });
-                </script>
-            @endpush
-
-            <!-- Estado -->
-            <div class="col-12 col-md-4">
-                <label class="form-label">Estado de Transacción</label>
-                <select wire:model.live="estadoTransaccion" class="form-select">
-                    <option value="todos">Todas</option>
-                    <option value="aprobada">Aprobadas</option>
-                    <option value="anulada">Anuladas</option>
-                    <option value="pendiente">Pendientes</option>
-                </select>
-            </div>
-
-            <div class="col-12 mt-3 text-end">
-                <button wire:click="exportarExcel" wire:loading.attr="disabled" class="btn btn-success rounded-pill px-4">
-                    <span wire:loading.remove wire:target="exportarExcel"><i class="ti ti-file-spreadsheet me-1"></i> Exportar a Excel</span>
-                    <span wire:loading wire:target="exportarExcel"><i class="ti ti-loader ti-spin me-1"></i> Exportando...</span>
-                </button>
+                <!-- Botón Exportar -->
+                <div class="col-12 col-md-6 d-flex align-items-end justify-content-md-end align-self-end">
+                    <button wire:click="exportarExcel" wire:loading.attr="disabled" class="btn btn-success rounded-pill px-4">
+                        <span wire:loading.remove wire:target="exportarExcel"><i class="ti ti-file-spreadsheet me-1"></i> Exportar a Excel</span>
+                        <span wire:loading wire:target="exportarExcel"><i class="ti ti-loader ti-spin me-1"></i> Exportando...</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>
