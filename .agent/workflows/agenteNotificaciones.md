@@ -59,6 +59,14 @@ try {
 1. **`crear_persona`** (Asistentes): Se dispara en `UserController@store` al registrar una nueva persona.
 2. **`grupo_reporte_creado`** (Grupos): Se dispara en el componente Livewire `ModalNuevoReporte` al enviar la asistencia de un grupo.
 3. **`grupo_creado`** (Grupos): Se dispara en `GrupoController@crear` cuando se da de alta un nuevo grupo en el sistema.
+4. **`cumpleanos_personal` y `cumpleanos_ministerial`** (Cumpleaños — Automático por Scheduler):
+   - Programado en `routes/console.php` a las `08:00` (`America/Bogota`) mediante `php artisan notificaciones:cumpleanos` (`NotificarCumpleanosCommand` → `NotificarCumpleanos`).
+   - Requiere la tabla `envios_notificaciones_cumpleanos` y los slugs sembrados de forma aditiva con `AgregarNotificacionesCumpleanosSeeder`.
+   - Inserta en bandeja (`notifications`) de forma directa y encola `WebPushChannel` en la tabla central `public.jobs` (`queue.connections.database.connection = central`, conservando `tenant_id` vía `QueueTenancyBootstrapper`).
+   - Para pruebas manuales o sondas repetibles cada 5 minutos sin bloqueo diario en `envios_notificaciones_cumpleanos`, usar `php artisan notificaciones:probar-cumpleanos` (`ProbarNotificacionesCumpleanosCommand`, controlable con `CUMPLEANOS_PRUEBA_5MIN_ACTIVO`).
+5. **`reunion_servidor_asignado`** (Reuniones):
+   - Sembrado de forma aditiva con `AgregarNotificacionesServidoresReunionSeeder` e incluido en la configuración inicial (`TipoNotificacionSeeder` → `CuentaInicialTenantSeeder`).
+   - Se dispara en `GestionarServidores@asignarUsuarioAOficio` al asignar un servicio y en `ServicioServidoresReunion@confirmarYNotificar` al pulsar *Notificar nuevos cambios* / *Confirmar y notificar*, redirigiendo a `/mis-servicios-reuniones`.
 
 ---
 
@@ -67,8 +75,11 @@ try {
 | Archivo                                                    | Descripción                                                                    |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `app/Services/NotificacionService.php`                     | Servicio que resuelve la audiencia y despacha notificaciones.                  |
+| `app/Services/NotificarCumpleanos.php`                     | Servicio diario idempotente para felicitaciones personales y escala ministerial.|
+| `app/Console/Commands/NotificarCumpleanosCommand.php`      | Comando diario `notificaciones:cumpleanos` multi-tenant (`08:00 America/Bogota`).|
+| `app/Console/Commands/ProbarNotificacionesCumpleanosCommand.php` | Comando de diagnóstico y prueba cada 5 minutos `notificaciones:probar-cumpleanos`.|
 | `app/Models/TipoNotificacion.php`                          | Modelo de la tabla `tipos_notificaciones` (Guarda la configuración).           |
-| `app/Notifications/NotificacionGeneral.php`                | Clase de Laravel Notification genérica (guarda datos en JSON).                 |
+| `app/Notifications/NotificacionGeneral.php`                | Clase de Laravel Notification genérica (guarda datos en JSON y Web Push).      |
 | `app/Livewire/Notificaciones/AdminTiposNotificaciones.php` | Interfaz administrativa para que el líder configure los alcances de cada slug. |
 
 ---

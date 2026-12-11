@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exports\AsistenciasReporteReunionExport;
 use App\Exports\ReservasReporteReunionExport;
+use App\Exports\ServidoresReporteReunionExport;
 use App\Helpers\Helpers; // Importa el Facade de Excel
 use App\Livewire\ReporteReuniones\Reservas;
 use App\Mail\DefaultMail;
@@ -1183,5 +1184,12 @@ class ReporteReunionController extends Controller
         $fileName = 'asistencias-reporte-reunion-'.$reporteReunionId.'-'.now()->format('Y-m-d').'.xlsx';
 
         return Excel::download(new AsistenciasReporteReunionExport((int) $reporteReunionId), $fileName);
+    }
+
+    public function exportarServidoresExcel($reporteReunionId)
+    {
+        $fileName = 'servidores-reporte-reunion-'.$reporteReunionId.'-'.now()->format('Y-m-d').'.xlsx';
+
+        return Excel::download(new ServidoresReporteReunionExport((int) $reporteReunionId), $fileName);
     }
 }

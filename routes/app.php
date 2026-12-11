@@ -71,6 +71,7 @@ use App\Http\Controllers\RolController;
 use App\Http\Controllers\RuedaDeLaVidaController;
 use App\Http\Controllers\SectorEconomicoController;
 use App\Http\Controllers\SedeController;
+use App\Http\Controllers\ServidorReunionController;
 use App\Http\Controllers\TaquillaController;
 use App\Http\Controllers\TareaConsolidacionController;
 use App\Http\Controllers\TemaController;
@@ -280,6 +281,10 @@ Route::get('/reporteReunion/{reserva}/resumen-de-la-reserva', [ReporteReunionCon
 Route::post('/reporteReunion/reservar-invitado', [ReporteReunionController::class, 'reservarComoInvitado'])->name('reporteReunion.reservarComoInvitado');
 Route::get('/reporteReunion/{reserva}/qr-reserva', [ReporteReunionController::class, 'descargarQrReserva'])->name('reporteReunion.descargarQrReserva');
 Route::delete('/reserva-reunion/{reserva}/eliminar', [ReporteReunionController::class, 'eliminarReserva'])->name('reporteReunion.eliminarReserva');
+Route::get('/servidor-reunion/{token}/confirmar', [ServidorReunionController::class, 'confirmar'])->name('reporteReunion.servidor.confirmar');
+Route::post('/servidor-reunion/{token}/confirmar', [ServidorReunionController::class, 'confirmarCambio'])->name('reporteReunion.servidor.confirmarCambio');
+Route::get('/servidor-reunion/{token}/rechazar', [ServidorReunionController::class, 'mostrarFormularioRechazo'])->name('reporteReunion.servidor.rechazarForm');
+Route::post('/servidor-reunion/{token}/rechazar', [ServidorReunionController::class, 'rechazar'])->name('reporteReunion.servidor.rechazar');
 
 // Checkout LMS Cursos Independiente
 Route::get('/cursos/campus', [CursoController::class, 'campus'])->name('cursos.campus');
@@ -328,6 +333,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/reunion/crear', [ReunionesController::class, 'crear'])->name('reuniones.crear');
     Route::get('/reuniones/lista/{tipo?}', [ReunionesController::class, 'lista'])->name('reuniones.lista');
     Route::get('/reunion/{reunion}/editar', [ReunionesController::class, 'editar'])->middleware('verificarReunion')->name('reuniones.editar');
+    Route::get('/reuniones/plantillas', [ReunionesController::class, 'plantillas'])->name('reuniones.plantillas');
     Route::delete('/reunion/{reunion}/dar-baja', [ReunionesController::class, 'darBaja'])->name('reuniones.darBaja');
     Route::delete('/reunion/{reunion}/eliminar', [ReunionesController::class, 'eliminar'])->name('reuniones.eliminar');
     Route::patch('/reunion/{reunion}/actualizar', [ReunionesController::class, 'actualizar'])->name('reuniones.actualizar');
@@ -354,6 +360,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Reporte Reuniones
+    Route::get('/mis-servicios-reuniones', [ServidorReunionController::class, 'misServicios'])->name('reporteReunion.misServicios');
+    Route::get('/reporteReunion/{reporteReunion}/croquis-pdf', [ServidorReunionController::class, 'croquisPdf'])->name('reporteReunion.croquisPdf');
     Route::get('/iglesia-virtual', [ReporteReunionController::class, 'iglesiaVirtual'])->name('reporteReunion.iglesiaVirtual');
     Route::post('/reporteReunion/crear/{reunion}', [ReporteReunionController::class, 'crear'])->name('reporteReunion.crear');
     Route::get('/reporteReunion/nuevo/{reunion}', [ReporteReunionController::class, 'reporte'])->name('reporteReunion.nuevo');
@@ -376,6 +384,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('/reportes-reunion/{reporteReunionId}/exportar-reservas', [ReporteReunionController::class, 'exportarReservasExcel'])->name('reporteReunion.exportarReservasExcel');
         Route::get('/reportes-reunion/{reporteReunionId}/exportar-asistencias', [ReporteReunionController::class, 'exportarAsistenciasExcel'])->name('reporteReunion.exportarAsistenciasExcel');
+        Route::get('/reportes-reunion/{reporteReunionId}/exportar-servidores', [ReporteReunionController::class, 'exportarServidoresExcel'])->name('reporteReunion.exportarServidoresExcel');
         Route::post('/reporteReunion/{reporteReunion}/hacer-mi-reserva/{user?}', [ReporteReunionController::class, 'hacerMiReserva'])->name('reporteReunion.hacerMiReserva');
     });
 

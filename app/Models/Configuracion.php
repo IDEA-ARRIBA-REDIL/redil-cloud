@@ -74,6 +74,7 @@ class Configuracion extends Model
             'valor_maximo_resaltador_informe_mensual_reportes_grupo' => 'integer',
             'habilitar_observacion_anadir_invitados_modal' => 'boolean',
             'habilitar_contador_anadir_invitados_modal' => 'boolean',
+            'permitir_confirmacion_servidores_reunion' => 'boolean',
             'moneda_predeterminada_punto_pago' => 'integer',
             'tiene_sistema_aprobacion_de_reporte' => 'boolean',
             'opciones_extra_matriculas_escuelas' => 'boolean',
@@ -109,6 +110,11 @@ class Configuracion extends Model
             Cache::forget('configuracion_global');
             Helpers::limpiarCacheTerminologia();
         });
+    }
+
+    public static function actual(): ?self
+    {
+        return Cache::remember('configuracion_global', 3600, fn (): ?self => self::first());
     }
 
     // Relación de uno a uno que permite vincular los rangos de edad a la configuración de la iglesia.

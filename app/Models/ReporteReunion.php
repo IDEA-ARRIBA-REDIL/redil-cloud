@@ -72,6 +72,8 @@ class ReporteReunion extends Model
         'iframe',
         'visualizaciones',
         'habilitar_preregistro_iglesia_infantil',
+        'estructura_servidores_confirmada',
+        'estructura_confirmada_at',
     ];
 
     public function usuarios(): BelongsToMany
@@ -157,6 +159,18 @@ class ReporteReunion extends Model
     public function reservas(): HasMany
     {
         return $this->hasMany(ReservaReunion::class, 'reporte_reunion_id');
+    }
+
+    public function bloquesEstructura(): HasMany
+    {
+        return $this->hasMany(ReporteReunionBloque::class, 'reporte_reunion_id')
+            ->orderBy('orden')
+            ->orderBy('id');
+    }
+
+    public function servidoresAsignados(): HasMany
+    {
+        return $this->hasMany(ReporteReunionServidor::class, 'reporte_reunion_id');
     }
 
     public function ofrendas(): BelongsToMany

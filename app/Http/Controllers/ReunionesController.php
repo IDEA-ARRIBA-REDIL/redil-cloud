@@ -389,4 +389,13 @@ class ReunionesController extends Controller
       return redirect()->route('reuniones.lista')->with('success', 'Reunión dada de baja exitosamente.');
     }
   }
+
+  public function plantillas()
+  {
+    $rolActivo = auth()->user()->roles()->wherePivot('activo', true)->first();
+    abort_if($rolActivo === null, 403, 'No tienes los permisos necesarios.');
+    $rolActivo->verificacionDelPermiso('reuniones.subitem_plantillas_reunion');
+
+    return view('contenido.paginas.reuniones.plantillas');
+  }
 }

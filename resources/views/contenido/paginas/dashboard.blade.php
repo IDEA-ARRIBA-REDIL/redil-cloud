@@ -750,6 +750,8 @@
 
             </div>
 
+            @livewire('reporte-reuniones.widget-mis-servicios', ['claseColumnas' => 'col-12 mt-4'])
+
             <div id="col-novedades" class="col-12 col-lg-12 mt-3">
                 <h5 class="text-black fw-bold">Novedades</h5>
 

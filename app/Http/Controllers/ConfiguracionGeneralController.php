@@ -108,6 +108,7 @@ class ConfiguracionGeneralController extends Controller
             'text_default_observacion_invitados_modal' => $validated['textDefaultObservacionInvitadosModal'] ?? null,
             'habilitar_observacion_anadir_invitados_modal' => $on('habilitarObservacionAnadirInvitadosModal'),
             'habilitar_contador_anadir_invitados_modal' => $on('habilitarContadorAnadirInvitadosModal'),
+            'permitir_confirmacion_servidores_reunion' => $on('permitirConfirmacionServidoresReunion'),
 
             // --- Punto de pago ---
             'mensaje_correo_punto_pago' => $validated['mensajeCorreoPuntoPago'] ?? null,

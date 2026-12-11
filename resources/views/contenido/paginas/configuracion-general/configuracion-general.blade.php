@@ -1063,6 +1063,15 @@ $configData = Helper::appClasses();
                 <span class="switch-toggle-slider"><span class="switch-on">Sí</span><span class="switch-off">No</span></span>
               </label>
             </div>
+
+            <div class="col-12 col-md-4 col-12 mb-3">
+              <div class="form-label">¿Permitir que los servidores confirmen su servicio en reuniones?</div>
+              <label class="switch switch-lg">
+                <input type="checkbox" @checked($configuracion->permitir_confirmacion_servidores_reunion) class="switch-input" id="permitir_confirmacion_servidores_reunion" name="permitirConfirmacionServidoresReunion" />
+                <span class="switch-toggle-slider"><span class="switch-on">Sí</span><span class="switch-off">No</span></span>
+              </label>
+              <small class="text-muted d-block mt-1">Si está desactivado, las asignaciones quedan confirmadas directamente y solo el administrador puede modificarlas.</small>
+            </div>
           </div>
         </div>
       </div>

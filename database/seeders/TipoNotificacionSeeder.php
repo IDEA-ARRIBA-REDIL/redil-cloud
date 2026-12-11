@@ -72,6 +72,7 @@ class TipoNotificacionSeeder extends Seeder
         $this->call([
             AgregarTiposNotificacionesPwaSeeder::class,
             AgregarNotificacionesCumpleanosSeeder::class,
+            AgregarNotificacionesServidoresReunionSeeder::class,
         ]);
     }
 }

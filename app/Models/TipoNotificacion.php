@@ -66,6 +66,8 @@ class TipoNotificacion extends Model
 
     public const CUMPLEANOS_MINISTERIAL = 'cumpleanos_ministerial';
 
+    public const SERVICIO_REUNION_ASIGNADO = 'reunion_servidor_asignado';
+
     public const ALCANCES_CUMPLEANOS = [
         self::CUMPLEANOS_PERSONAL => self::ALCANCE_INDIVIDUAL,
         self::CUMPLEANOS_MINISTERIAL => self::ALCANCE_ESCALA_MINISTERIAL,

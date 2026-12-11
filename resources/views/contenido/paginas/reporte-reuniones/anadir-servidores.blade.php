@@ -37,11 +37,13 @@ $configData = Helper::appClasses();
 
 
 
-<h4 class=" mb-1 fw-semibold text-primary">Añadir servidores</h4>
+<h4 class=" mb-1 fw-semibold text-primary">Organizar servicios</h4>
 
-<p class="mb-4 text-black">{{ $reporteReunion->reunion->nombre }} | {{  $reporteReunion->fecha }}</p>
+<p class="mb-4 text-black">{{ $reporteReunion->reunion->nombre }} | {{ $reporteReunion->fecha }} ({{ $reporteReunion->hora }})</p>
 
 @include('layouts.status-msn')
+
+@livewire('reporte-reuniones.gestionar-servidores', ['reporteReunion' => $reporteReunion])
 
 
 

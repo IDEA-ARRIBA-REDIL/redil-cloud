@@ -326,7 +326,7 @@ use App\Models\Sede;
                           @endif
 
                           @if($rolActivo->hasPermissionTo('reporte_reuniones.opcion_anadir_servidores_reporte_reunion'))
-                            <li><a class="dropdown-item" href="{{route('reporteReunion.añadirServidores', $reporte)}}"> Añadir servidores </a></li>
+                            <li><a class="dropdown-item" href="{{route('reporteReunion.añadirServidores', $reporte)}}"> Organizar servicios </a></li>
                           @endif
 
                           @if($rolActivo->hasPermissionTo('reporte_reuniones.opcion_anadir_ingresos_reporte_reunion'))
@@ -341,7 +341,7 @@ use App\Models\Sede;
                           @endif
 
                           @if($rolActivo->hasPermissionTo('reporte_reuniones.opcion_descargar_informe_servidores_reporte_reunion'))
-                          <li><a class="dropdown-item" href=""> Descargar informe servidores</a></li>
+                          <li><a class="dropdown-item" href="{{ route('reporteReunion.exportarServidoresExcel', ['reporteReunionId' => $reporte->id]) }}"> Descargar informe servidores</a></li>
                           @endif
 
                           @if($reporte->habilitar_reserva && $rolActivo->hasPermissionTo('reporte_reuniones.opcion_descargar_informe_reservas_reporte_reunion'))

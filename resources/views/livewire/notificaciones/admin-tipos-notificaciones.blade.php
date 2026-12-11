@@ -218,6 +218,7 @@
                                 <option value="Publicaciones">Publicaciones</option>
                                 <option value="Escuelas">Escuelas</option>
                                 <option value="Actividades">Actividades</option>
+                                <option value="Reuniones">Reuniones</option>
                                 <option value="Cumpleaños">Cumpleaños</option>
                             </select>
                             @error('modulo') <div class="invalid-feedback">{{ $message }}</div> @enderror

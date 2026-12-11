@@ -157,6 +157,7 @@ return [
             'reuniones.item_reuniones',
             'reuniones.subitem_lista_reuniones',
             'reuniones.subitem_nueva_reunion',
+            'reuniones.subitem_plantillas_reunion',
             'reporte_reuniones.subitem_lista_reportes_reunion',
             'reporte_reuniones.subitem_proximas_reuniones',
             'reporte_reuniones.ver_dashboard_estadistico',
@@ -165,8 +166,10 @@ return [
             'dashboard' => $enlace('Dashboard', 'reporteReunion.dashboard', 'reporte_reuniones.ver_dashboard_estadistico', 'reporteReunion.dashboard*'),
             'listado' => $enlace('Listado', 'reuniones.lista', 'reuniones.subitem_lista_reuniones', 'reuniones.lista'),
             'nueva' => $enlace('Nueva', 'reuniones.nueva', 'reuniones.subitem_nueva_reunion'),
+            'plantillas' => $enlace('Plantilla', 'reuniones.plantillas', 'reuniones.subitem_plantillas_reunion', 'reuniones.plantillas*'),
             'reportes' => $enlace('Listado reportes', 'reporteReunion.lista', 'reporte_reuniones.subitem_lista_reportes_reunion'),
             'proximas' => $enlace('Próximas reuniones', 'reporteReunion.iglesiaVirtual', 'reporte_reuniones.subitem_proximas_reuniones'),
+            'mis-servicios' => $enlace('Mis servicios', 'reporteReunion.misServicios', [], 'reporteReunion.misServicios'),
         ],
     ],
     'iglesia-infantil' => [
