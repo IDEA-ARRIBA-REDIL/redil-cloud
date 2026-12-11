@@ -26,7 +26,7 @@ class Compra extends Model
 
     public const EN_PASARELA = 5;
 
-    protected $casts = ['valor' => 'decimal:2', 'anulacion_solicitada' => 'boolean'];
+    protected $casts = ['valor' => 'decimal:2', 'anulacion_solicitada' => 'boolean', 'gestion_abonos' => 'boolean'];
 
     public function carritos()
     {
@@ -41,6 +41,37 @@ class Compra extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function nombreComprador(): ?string
+    {
+        return trim($this->user?->nombre(3) ?? '') ?: $this->nombre_completo_comprador;
+    }
+
+    public function identificacionComprador(): ?string
+    {
+        $identificacion = trim($this->user?->identificacion ?? '');
+
+        return $identificacion !== '' ? $identificacion : $this->identificacion_comprador;
+    }
+
+    public function tipoIdentificacionComprador(): BelongsTo
+    {
+        return $this->belongsTo(TipoIdentificacion::class, 'tipo_identificacion_comprador_id')->withTrashed();
+    }
+
+    public function telefonoComprador(): ?string
+    {
+        $comprador = $this->user;
+
+        foreach ([$comprador?->telefono_movil, $comprador?->telefono_fijo, $comprador?->telefono_otro, $this->telefono_comprador] as $telefono) {
+            $telefono = trim($telefono ?? '');
+            if (! in_array($telefono, ['', '0000000', '111111111'], true)) {
+                return $telefono;
+            }
+        }
+
+        return null;
     }
 
     public function pagos()
@@ -66,6 +97,11 @@ class Compra extends Model
     public function inscripciones(): HasMany
     {
         return $this->hasMany(Inscripcion::class, 'compra_id');
+    }
+
+    public function esDeInvitacionDirecta(): bool
+    {
+        return $this->inscripciones()->withTrashed()->invitacionesDirectas()->exists();
     }
 
     public function respuestas(): HasMany

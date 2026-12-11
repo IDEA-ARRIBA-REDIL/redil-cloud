@@ -75,7 +75,8 @@ class ZonaPagosController extends Controller
             : (string) $idReferencia;
 
         if (ctype_digit($pagoId) && Schema::hasTable('pagos')) {
-            $pago = Pago::with(['estadoPago', 'tipoPago', 'compra'])->find((int) $pagoId);
+            $pago = Pago::with(['estadoPago', 'tipoPago', 'compra'])
+                ->whereRelation('tipoPago', 'key_reservada', 'zona')->find((int) $pagoId);
             if ($pago && (! $pago->estadoPago || $pago->estadoPago->estado_pendiente)) {
                 $this->zonaPagosService->sincronizarPagoDesdePasarela($pago, evaluarAbandono: false);
             }
@@ -96,7 +97,8 @@ class ZonaPagosController extends Controller
             return response()->json(['status' => 'error', 'message' => 'ID de pago inválido.'], 400);
         }
 
-        $pago = Pago::with(['compra.inscripciones', 'tipoPago', 'estadoPago'])->find((int) $pagoId);
+        $pago = Pago::with(['compra.inscripciones', 'tipoPago', 'estadoPago'])
+            ->whereRelation('tipoPago', 'key_reservada', 'zona')->find((int) $pagoId);
 
         if (! $pago) {
             Log::error("ZonaPagos Callback: Pago ID {$pagoId} no encontrado en BD.");
@@ -140,6 +142,8 @@ class ZonaPagosController extends Controller
      */
     public function verificarEstadoPago(Pago $pago): JsonResponse
     {
+        abort_unless($pago->tipoPago?->key_reservada === 'zona', 404);
+
         $resultado = $this->zonaPagosService->verificarPago($pago);
 
         if ($resultado['success']) {

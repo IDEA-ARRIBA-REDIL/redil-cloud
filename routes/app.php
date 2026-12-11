@@ -7,6 +7,7 @@ use App\Http\Controllers\AsesorPdpController;
 use App\Http\Controllers\AulaController;
 use App\Http\Controllers\BannerEscuelaController;
 use App\Http\Controllers\BannerGeneralController;
+use App\Http\Controllers\BepayController;
 use App\Http\Controllers\BloqueClasificacionController;
 use App\Http\Controllers\CajaController;
 use App\Http\Controllers\CarritoController;
@@ -16,6 +17,7 @@ use App\Http\Controllers\ConfiguracionTiempoConDiosController;
 use App\Http\Controllers\ConsejeriaController;
 use App\Http\Controllers\ConsolidacionController;
 use App\Http\Controllers\ConsolidadoAcademicoController;
+use App\Http\Controllers\ConsultaCompraAbonosController;
 use App\Http\Controllers\CorteEscuelaController;
 use App\Http\Controllers\CumpleanosController;
 use App\Http\Controllers\CursoController;
@@ -25,8 +27,10 @@ use App\Http\Controllers\EstadoCivilController;
 use App\Http\Controllers\FileViewerController;
 use App\Http\Controllers\FiltroConsolidacionController;
 use App\Http\Controllers\FinanzaController;
+use App\Http\Controllers\FormularioTrasladoAbonoController;
 use App\Http\Controllers\FormularioUsuarioController;
 use App\Http\Controllers\GamificacionController;
+use App\Http\Controllers\GestionAbonosActividadController;
 use App\Http\Controllers\GestionarTipoDeGruposController;
 use App\Http\Controllers\GestionVideosController;
 use App\Http\Controllers\GrupoController;
@@ -219,6 +223,14 @@ Route::get('/pagos/zonapagos/verificar/{pago}', [ZonaPagosController::class, 've
 // / ruta de respuesta zonpagos api
 Route::get('/pagos/zonapagos/callback', [ZonaPagosController::class, 'handleCallback'])->name('zonapagos.handleCallback');
 Route::get('/pagos/zonapagos/retorno', [ZonaPagosController::class, 'retornoUsuario'])->name('zonapagos.retornoUsuario');
+
+Route::prefix('pagos/bepay')->name('bepay.')->group(function (): void {
+    Route::post('/webhook', [BepayController::class, 'webhook'])
+        ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+        ->middleware('throttle:60,1,bepay-webhook')->name('webhook');
+    Route::get('/retorno/{referencia}', [BepayController::class, 'retorno'])
+        ->whereUuid('referencia')->middleware('throttle:30,1,bepay-retorno')->name('retorno');
+});
 // Ruta para verificar el estado de un pago de ZonaPagos
 
 // Donaciones / Ofrendas Online (Rutas Públicas Independientes)
@@ -234,6 +246,7 @@ Route::post('/actividades/{actividad}/novedad', [NovedadActividadController::cla
 Route::get('/actividades/{inscripcion}/gestionar-inscripciones', [ActividadController::class, 'gestionarInscripciones'])->name('actividades.gestionarInscripciones');
 Route::get('/actividades/{actividad}/asistencias', [ActividadController::class, 'asistenciasActividad'])->name('actividades.asistenciasActividad');
 Route::get('/inscripcion/{inscripcion}/ticket', [CarritoController::class, 'descargarTicketPdf'])->name('inscripcion.ticket');
+Route::get('/inscripcion/{inscripcion}/comprobante/{pago?}', [CarritoController::class, 'descargarComprobanteActividad'])->name('inscripcion.comprobante');
 
 // Novedades públicas generales
 Route::get('/novedades/registrar', [NovedadActividadController::class, 'crearGeneral'])->name('novedades.publica.crear');
@@ -242,6 +255,14 @@ Route::post('/novedades/registrar', [NovedadActividadController::class, 'storeGe
 // / checkout rutas publicas
 Route::get('/carrito/{actividad}/carrito', [CarritoController::class, 'carrito'])->name('carrito.carrito');
 Route::get('/carrito/{compra?}/{actividad}/{primeraVez}/abono', [CarritoController::class, 'abonoCarrito'])->name('carrito.abonoCarrito');
+Route::post('/actividades/{actividad}/abonos/recuperar', [ConsultaCompraAbonosController::class, 'consultar'])
+    ->middleware('throttle:4,1')->name('abonos.consultarCompra');
+Route::get('/compras/{compra}/abonos/recuperar', [ConsultaCompraAbonosController::class, 'recuperar'])
+    ->middleware(['signed', 'cache.headers:private;no_store'])->name('abonos.recuperarCompra');
+Route::middleware(['signed', 'cache.headers:private;no_store'])->group(function () {
+    Route::get('/inscripciones/{inscripcion}/abonos/formulario', [FormularioTrasladoAbonoController::class, 'editar'])->name('abonos.formularioTraslado');
+    Route::post('/inscripciones/{inscripcion}/abonos/formulario', [FormularioTrasladoAbonoController::class, 'actualizar'])->name('abonos.actualizarFormularioTraslado');
+});
 Route::get('/carrito/{compra?}/{actividad}/{primeraVez}/escuelas', [CarritoController::class, 'escuelasCarrito'])->name('carrito.escuelasCarrito');
 
 // Upload de archivos del formulario de actividades (sin wire:model, sin WithFileUploads)
@@ -249,12 +270,14 @@ Route::post('/carrito/formulario/upload-archivo', [CarritoController::class, 'up
 
 // Flujo de PAGO
 Route::get('/carrito/{compra}/{actividad}/formulario', [CarritoController::class, 'formulario'])->name('carrito.formulario');
+Route::post('/carrito/{compra}/{actividad}/formulario', [CarritoController::class, 'actualizarFormularioAbono'])->name('carrito.actualizarFormularioAbono');
 Route::post('/carrito/{compra}/guardar-formulario', [CarritoController::class, 'guardarFormulario'])->name('carrito.guardarFormulario');
 
 Route::get('/carrito/{compra}/{actividad}/checkout', [CarritoController::class, 'checkout'])->name('carrito.checkout');
 Route::get('/carrito/{actividad}/destinatario', [CarritoController::class, 'destinatario'])->name('carrito.destinatario');
 Route::get('/carrito/{pago}/compra-finalizada', [CarritoController::class, 'compraFinalizada'])->name('carrito.compraFinalizada');
 Route::get('/carrito/{pago}/descargar-comprobante', [CarritoController::class, 'descargarComprobantePago'])->name('carrito.descargarComprobante'); // Nueva Ruta PDF
+Route::get('/carrito/abonos/{pago}/descargar-comprobante', [CarritoController::class, 'descargarComprobanteAbono'])->name('carrito.descargarComprobanteAbono');
 Route::get('/carrito/{inscripcion}/{actividad}/inscripcion-finalizada', [CarritoController::class, 'inscripcionFinalizada'])->name('carrito.inscripcionFinalizada');
 // En: routes/web.php
 
@@ -610,6 +633,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/actividades/{actividad}/crear-categorias', [ActividadController::class, 'crearCategorias'])->name('actividades.crearCategorias');
     Route::get('/actividades/{actividad}/categorias-escuelas', [ActividadController::class, 'categoriasEscuelas'])->name('actividades.categoriasEscuelas');
     Route::get('/actividades/{actividad}/abonos', [ActividadController::class, 'abonos'])->name('actividades.abonos');
+    Route::prefix('/actividades/{actividad}/gestionar-abonos')->name('abonos.gestion.')->group(function () {
+        Route::get('/', [GestionAbonosActividadController::class, 'index'])->name('index');
+        Route::post('/{compra}/pagos/{pago}/archivar', [GestionAbonosActividadController::class, 'archivar'])->name('archivar');
+        Route::post('/{compra}/cancelar', [GestionAbonosActividadController::class, 'cancelarCompra'])->name('cancelarCompra');
+        Route::post('/{compra}/inscripciones/{inscripcion}/cancelar', [GestionAbonosActividadController::class, 'cancelarInscripcion'])->name('cancelarInscripcion');
+        Route::post('/{compra}/inscripciones/{inscripcion}/trasladar', [GestionAbonosActividadController::class, 'trasladar'])->name('trasladar');
+        Route::post('/{compra}/inscripciones/{inscripcion}/enlace-formulario', [GestionAbonosActividadController::class, 'enlaceFormulario'])->name('enlaceFormulario');
+    });
     Route::get('/actividades/{actividad}/crear-categoria', [ActividadController::class, 'crearCategoria'])->name('actividades.crearCategoria');
     Route::get('/actividades/{actividad}/formulario-actividad', [ActividadController::class, 'formularioActividad'])->name('actividades.formularioActividad');
     Route::get('/actividades/{actividad}/encargados', [ActividadController::class, 'encargadosActividad'])->name('actividades.encargadosActividad');

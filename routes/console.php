@@ -13,6 +13,8 @@ Schedule::command('pagos:verificar-zonapagos')
     ->everyFiveMinutes()
     ->withoutOverlapping();
 
+Schedule::command('pagos:verificar-bepay')->everyFiveMinutes()->withoutOverlapping();
+
 Schedule::command('reportes:notificar-pendientes')->everyThirtyMinutes();
 
 // Evalúa cada minuto la programación configurada por cada iglesia para los avisos de cumpleaños.

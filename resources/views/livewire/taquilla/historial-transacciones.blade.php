@@ -273,7 +273,11 @@
                                     </a>
 
                                     {{-- Opción Solicitar Anulación (Solo si la caja permite modificación y está en horario) --}}
-                                    @if ($compra->estado != 4 && $compra->estado != 5 && $compra->estado != 6)
+                                    @if ($compra->gestion_abonos)
+                                        @if (\App\Services\GestionAbonosActividad::puede(auth()->user()))
+                                            <a class="dropdown-item" href="{{ route('abonos.gestion.index', ['actividad' => $compra->actividad_id, 'compra' => $compra->id]) }}">Gestionar abonos</a>
+                                        @endif
+                                    @elseif ($compra->estado != 4 && $compra->estado != 5 && $compra->estado != 6)
                                         @php
                                             $fueraDeHorario = ! $cajaActiva->estaEnHorario();
                                             $permiteModificar = (bool) $cajaActiva->permite_modificar_registros;

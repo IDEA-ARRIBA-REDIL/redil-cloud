@@ -2,15 +2,22 @@
 
 namespace App\Models;
 
+use App\Services\AbonosActividadService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo; // Importar BelongsTo
 use Illuminate\Database\Eloquent\Relations\HasMany;   // Importar HasMany
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 class Inscripcion extends Model
 {
     use HasFactory, SoftDeletes;
+
+    public const ESTADO_PENDIENTE = 2;
+
+    public const ESTADO_REALIZADA = 3;
 
     protected $table = 'inscripciones';
 
@@ -32,6 +39,9 @@ class Inscripcion extends Model
         'nombre_inscrito',
         'inscripcion_asociada',
         'limite_invitados',
+        'es_invitacion_directa',
+        'abono_cupo_reservado',
+        'abono_version_traslado',
     ];
 
     /**
@@ -42,6 +52,9 @@ class Inscripcion extends Model
     protected $casts = [
         'fecha' => 'date',
         'fecha_pago' => 'date',
+        'es_invitacion_directa' => 'boolean',
+        'abono_cupo_reservado' => 'boolean',
+        'abono_version_traslado' => 'integer',
     ];
 
     /**
@@ -50,6 +63,45 @@ class Inscripcion extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function nombreParticipante(): ?string
+    {
+        return trim($this->user?->nombre(3) ?? '') ?: $this->nombre_inscrito;
+    }
+
+    public function identificacionParticipante(): ?string
+    {
+        return $this->user?->identificacion ?? ($this->es_invitacion_directa ? $this->compra?->identificacion_comprador : null);
+    }
+
+    public function actividadParaInforme(): ?Actividad
+    {
+        return $this->categoriaActividad?->actividad ?? $this->compra?->actividad;
+    }
+
+    /** @return array{tipo: string, id: int, version?: int, firma?: string}|null */
+    public function datosQrAsistencia(): ?array
+    {
+        if (! $this->id || $this->es_invitacion_directa) {
+            return null;
+        }
+
+        if ($this->compra?->gestion_abonos) {
+            $abonos = app(AbonosActividadService::class);
+
+            return $abonos->habilitaAsistencia($this) ? $abonos->datosQr($this) : null;
+        }
+
+        return [
+            'id' => (int) $this->id,
+            'tipo' => $this->user_id ? 'verificar_asistencia_inscripcion_usuario' : 'verificar_asistencia_inscripcion_invitado',
+        ];
+    }
+
+    public function scopeInvitacionesDirectas(Builder $query): Builder
+    {
+        return $query->where($this->qualifyColumn('es_invitacion_directa'), true);
     }
 
     /**
@@ -94,6 +146,20 @@ class Inscripcion extends Model
         // Esto le dice a Laravel que busque en la tabla 'respuestas_formulario_elemento_compra'
         // todos los registros donde la columna 'inscripcion_id' coincida con el 'id' de esta inscripción.
         return $this->hasMany(RespuestaElementoFormulario::class, 'inscripcion_id');
+    }
+
+    public function respuestasParaInforme(): Collection
+    {
+        $propias = $this->respuestas->keyBy('elemento_formulario_actividad_id');
+        if ($this->inscripcion_asociada !== null || $this->es_invitacion_directa) {
+            return $propias;
+        }
+
+        $legadas = $this->compra?->respuestas
+            ->whereNull('inscripcion_id')
+            ->keyBy('elemento_formulario_actividad_id');
+
+        return $propias->union($legadas ?? []);
     }
 
     /**

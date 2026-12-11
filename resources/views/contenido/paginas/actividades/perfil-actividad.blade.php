@@ -8,6 +8,7 @@ $configData = Helper::appClasses();
 
 <!-- Page -->
 @section('page-style')
+@endsection
 
 
 @section('vendor-style')
@@ -109,6 +110,10 @@ $configData = Helper::appClasses();
             <div class="card-header">
             </div>
             <div class="card-body">
+
+                @if ($modoAbonos && \App\Services\GestionAbonosActividad::puede(auth()->user()))
+                    <a class="btn btn-sm btn-outline-primary mb-3" href="{{ route('abonos.gestion.index', $actividad) }}">Gestionar compras por abonos</a>
+                @endif
                 <div class="d-flex justify-content-between align-items-center flex-wrap mb-6 gap-2">
                     <div class="me-1">
                         <h4 class="mb-0 fw-semibold text-primary">{{ $actividad->nombre }}</h4>
@@ -144,7 +149,7 @@ $configData = Helper::appClasses();
                                         <button type="button" class="nav-link" role="tab" data-bs-toggle="tab" data-bs-target="#navs-justified-messages" aria-controls="navs-justified-messages" aria-selected="false"><span class="d-none d-sm-block"> <i class="ti ti-businessplan"></i>
                                                 {{ $actividad->tipo->es_gratuita ? 'Requisitos' : 'Precios y Requisitos' }}</span><i class="ti ti-message-dots ti-sm d-sm-none"></i></button>
                                     </li>
-                                    @if ($compraExistente)
+                                    @if ($compraExistente || $comprasAbonos->isNotEmpty())
                                     <li class="nav-item">
                                         <button type="button" class="nav-link" role="tab" data-bs-toggle="tab" data-bs-target="#navs-mi-compra" aria-controls="navs-mi-compra" aria-selected="false">
                                             <span class="d-none d-sm-block">
@@ -251,7 +256,13 @@ $configData = Helper::appClasses();
                                             @endif
                                         </div>
                                     </div>
-                                    @if ($compraExistente)
+                                    @if ($comprasAbonos->isNotEmpty())
+                                    <div class="tab-pane fade" id="navs-mi-compra" role="tabpanel">
+                                        @foreach ($comprasAbonos as $registro)
+                                            @include('contenido.paginas.actividades.abonos-compra-perfil', ['registro' => $registro])
+                                        @endforeach
+                                    </div>
+                                    @elseif ($compraExistente)
                                     <div class="tab-pane fade" id="navs-mi-compra" role="tabpanel">
                                         <div class="d-flex justify-content-between align-items-center mb-3">
                                             <h5 class="fw-bold mb-0 text-primary">
@@ -363,7 +374,7 @@ $configData = Helper::appClasses();
                                             </div>
                                             <div class="card-body pt-3">
                                                 @foreach ($inscripcionesExistentes as $inscripcion)
-                                                <div class="d-flex align-items-center gap-2">
+                                                <div class="d-flex flex-wrap align-items-center gap-2">
                                                     <span class="fw-semibold">Estado actual:</span>
                                                     @if($inscripcion->estado == 1)
                                                         <span class="badge bg-info">Iniciada</span>
@@ -372,6 +383,9 @@ $configData = Helper::appClasses();
                                                     @else
                                                         <span class="badge bg-success">Finalizada</span>
                                                     @endif
+                                                    @include('contenido.paginas.actividades.documentos-inscripcion', [
+                                                        'mostrarComprobanteInscripcion' => (float) $compraExistente->valor === 0.0,
+                                                    ])
                                                 </div>
                                                 @endforeach
                                             </div>
@@ -379,6 +393,9 @@ $configData = Helper::appClasses();
                                         @endif
 
                                         {{-- Historial de Pagos --}}
+                                        @php
+                                            $inscripcionesParaComprobante = $inscripcionesExistentes->reject(fn ($registro) => $registro->es_invitacion_directa);
+                                        @endphp
                                         <div class="card border shadow-sm">
                                             <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
                                                 <h6 class="fw-bold mb-0 text-dark">
@@ -414,9 +431,19 @@ $configData = Helper::appClasses();
                                                                 </span>
                                                             </td>
                                                             <td class="text-end">
-                                                                <a href="{{ route('carrito.descargarComprobante', $pagoItem->id) }}" target="_blank" class="btn btn-sm btn-label-danger d-inline-flex align-items-center gap-1 shadow-sm px-3 rounded-pill" title="Descargar Recibo PDF en una sola página">
+                                                                @php
+                                                                    $inscripcionDelPago = $pagosConComprobante->has($pagoItem->id)
+                                                                        ? ($inscripcionesParaComprobante->firstWhere('actividad_categoria_id', $pagoItem->actividad_categoria_id)
+                                                                            ?? $inscripcionesParaComprobante->firstWhere('inscripcion_asociada', null)
+                                                                            ?? $inscripcionesParaComprobante->first())
+                                                                        : null;
+                                                                    $rutaComprobante = $inscripcionDelPago
+                                                                        ? route('inscripcion.comprobante', ['inscripcion' => $inscripcionDelPago, 'pago' => $pagoItem])
+                                                                        : route('carrito.descargarComprobante', $pagoItem);
+                                                                @endphp
+                                                                <a href="{{ $rutaComprobante }}" target="_blank" rel="noopener" class="btn btn-sm btn-label-danger d-inline-flex align-items-center gap-1 shadow-sm px-3 rounded-pill">
                                                                     <i class="ti ti-file-type-pdf fs-5"></i>
-                                                                    <span>Descargar Recibo PDF</span>
+                                                                    <span>{{ $inscripcionDelPago ? 'Comprobante de pago' : 'Descargar Recibo PDF' }}</span>
                                                                 </a>
                                                             </td>
                                                         </tr>
@@ -466,6 +493,14 @@ $configData = Helper::appClasses();
 
             <div class="card-body">
 
+                @if ($modoAbonos && session('abono_aviso'))
+                    <div class="alert alert-info" role="status">{{ session('abono_aviso') }}</div>
+                @endif
+                @if ($modoAbonos && $actividad->muestraConsultaComprasAbonos())
+                    <div class="mb-3">
+                        @include('contenido.paginas.actividades.abonos-consultar-compra', ['desdeCarrito' => false])
+                    </div>
+                @endif
                 {{-- REGLA 1: Validación de Fechas y Estado (Aplica a todo) --}}
                 @php
                     $inscripcionesAbiertas = $actividad->inscripcionesAbiertas();
@@ -549,20 +584,10 @@ $configData = Helper::appClasses();
                     @endif
 
                 {{-- REGLA 3.1: Validación para Actividades de ABONOS --}}
-                @elseif ($actividad->tipo->permite_abonos)
-                    @if ($pagoPendiente)
-                        <div class="alert alert-warning text-center">
-                            <h6 class="alert-heading mb-1"><i class="ti ti-clock"></i> Abono en proceso de verificación</h6>
-                            <p class="mb-2 small">Tienes un pago de abono pendiente por verificar por la pasarela.</p>
-                            @if ($compraExistente)
-                                <a href="{{ route('carrito.checkout', ['compra' => $compraExistente, 'actividad' => $actividad]) }}" class="btn btn-warning btn-sm text-dark w-100 mt-1">
-                                    <i class="ti ti-refresh me-1"></i> Verificar Estado de Mi Abono
-                                </a>
-                            @endif
-                        </div>
-                    @else
-                        <a class='btn btn-primary w-100' href="{{ route('carrito.iniciarProcesoAbono', ['actividad' => $actividad]) }}">Gestionar abono</a>
-                    @endif
+                @elseif ($modoAbonos)
+                    <a class="btn btn-primary w-100" href="{{ route('carrito.iniciarProcesoAbono', $actividad) }}">
+                        {{ $comprasAbonos->isNotEmpty() ? 'Gestionar abonos' : 'Iniciar inscripción por abonos' }}
+                    </a>
 
                 {{-- REGLA 4: Validación para Actividades GENERALES (no escuelas, no abonos) --}}
                 @else
@@ -628,6 +653,11 @@ $configData = Helper::appClasses();
                                 <h6 class="alert-heading mb-1"><i class="ti ti-check"></i> ¡Ya estás inscrito!</h6>
                                 <p class="mb-0 small">Gracias por registrarte.</p>
                             </div>
+                            @unless ($compraExistente)
+                                @foreach ($inscripcionesExistentes as $inscripcion)
+                                    @include('contenido.paginas.actividades.documentos-inscripcion', ['mostrarComprobanteInscripcion' => true])
+                                @endforeach
+                            @endunless
                         @elseif (isset($hayDisponibles) && !$hayDisponibles)
                             <div class="alert alert-danger mb-0 text-start">
                                 <h6 class="alert-heading mb-1"><i class="ti ti-ban me-1"></i> Requisitos no cumplidos</h6>

@@ -6,6 +6,7 @@ use App\Models\Actividad;
 use App\Models\Configuracion;
 use App\Models\Iglesia; // <-- AÑADIR: Necesario para los datos en el PDF.
 use App\Models\Inscripcion;
+use App\Services\ComprobanteActividadService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
@@ -44,7 +45,7 @@ class InscripcionConfirmacionMail extends Mailable
         $this->mailData = new stdClass;
 
         // Obtenemos el nombre del participante de forma segura
-        $this->mailData->nombre = $inscripcion->user?->nombre(3) ?? $inscripcion->compra->nombre_completo_comprador;
+        $this->mailData->nombre = $inscripcion->nombreParticipante() ?: $inscripcion->compra?->nombre_completo_comprador;
         $this->mailData->saludo = 'si'; // Puedes cambiar esto a "no" si en algún caso no quieres el saludo.
 
         // Construimos el mensaje principal en formato HTML
@@ -56,7 +57,7 @@ class InscripcionConfirmacionMail extends Mailable
 
         // 3. Formulario condicional
         $this->mailData->htmlAdicional = '';
-        if ($actividad->elementos && $actividad->elementos->count() > 0) {
+        if ($inscripcion->compra_id && $actividad->elementos->isNotEmpty()) {
             $urlFormulario = route('carrito.formulario', ['compra' => $inscripcion->compra_id, 'actividad' => $actividad->id]);
             $this->mailData->htmlAdicional = '
             <table cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#F8F8F6;border:1px solid #EBEBEB;border-radius:8px;padding:20px;margin-top:16px;">
@@ -114,6 +115,13 @@ class InscripcionConfirmacionMail extends Mailable
      */
     public function attachments(): array
     {
+        if ($this->actividad->enviar_comprobante_completo) {
+            $comprobante = app(ComprobanteActividadService::class);
+            if ($comprobante->puedeEmitir($this->inscripcion)) {
+                return [$comprobante->adjunto($this->inscripcion)];
+            }
+        }
+
         // 1. Cargamos la vista del TICKET (la que tiene el diseño y el QR)
         // y la convertimos en un objeto PDF en memoria.
         $pdf = Pdf::loadView('contenido.paginas.actividades.inscripcion-ticket', [

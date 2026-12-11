@@ -94,7 +94,7 @@ class ZonaPagosService
         $compra = $pago->compra;
 
         if (! $compra) {
-            return ['success' => false, 'message' => 'El pago no tiene una compra asociada.'];
+            return ['success' => false, 'message' => 'El pago no tiene una compra asociada.', 'orden_no_creada' => true];
         }
 
         $credenciales = $this->obtenerCredenciales($pago->tipoPago);
@@ -102,7 +102,7 @@ class ZonaPagosService
         if ($errorCredenciales !== null) {
             Log::error("ZonaPagosService::iniciarPago — {$errorCredenciales}", ['pago_id' => $pago->id]);
 
-            return ['success' => false, 'message' => $errorCredenciales];
+            return ['success' => false, 'message' => $errorCredenciales, 'orden_no_creada' => true];
         }
 
         // 1. Descripción del pago con límite estricto de 70 caracteres UTF-8 según manual v5.0
@@ -178,6 +178,9 @@ class ZonaPagosService
             // int_codigo = 1 indica únicamente creación exitosa de la orden en ZonaPagos (NO aprobación)
             if ($response->successful() && (int) $response->json('int_codigo') === 1) {
                 $paymentUrl = (string) $response->json('str_url');
+                if ($paymentUrl === '' && $compra->gestion_abonos) {
+                    return ['success' => false, 'message' => 'La pasarela recibió la solicitud pero falta el enlace para continuar.'];
+                }
 
                 if (! filter_var($paymentUrl, FILTER_VALIDATE_URL)) {
                     $paymentUrl = 'https://www.zonapagos.com/Ciclo_Pago/Pago.aspx?rut='.$paymentUrl;
@@ -199,6 +202,7 @@ class ZonaPagosService
                 'success' => false,
                 'message' => $errorDesc,
                 'response' => $response->json(),
+                'orden_no_creada' => $response->successful() && is_numeric($response->json('int_codigo')),
             ];
         } catch (\Throwable $e) {
             Log::error('ZonaPagosService::iniciarPago — Excepción: '.$e->getMessage());
@@ -357,8 +361,9 @@ class ZonaPagosService
             ];
         }
 
-        // 1. Si el pago ya tiene un estado definitivo (aprobado o rechazado/anulado), es idempotente
-        if ($pago->estadoPago && ! $pago->estadoPago->estado_pendiente) {
+        $estadoDefinitivo = $pago->estadoPago && ! $pago->estadoPago->estado_pendiente;
+        $abonoCerrado = $pago->compra->gestion_abonos && $estadoDefinitivo && ! $pago->estadoPago->estado_final_inscripcion;
+        if ($estadoDefinitivo && ! $abonoCerrado) {
             if (! $pago->estadoPago->estado_final_inscripcion) {
                 $this->vincularMatriculaLegacySiAplica($pago);
                 $this->estadoFinancieroService->limpiarReservasFallidas($pago);
@@ -391,7 +396,7 @@ class ZonaPagosService
 
         // 3. Caso A: ZonaPagos respondió OK pero el pago no existe allí (usuario cerró sin enviar al banco)
         if ($resultado['no_encontrado']) {
-            if ($evaluarAbandono && $estaVencido) {
+            if (! $abonoCerrado && $evaluarAbandono && $estaVencido) {
                 return $this->marcarPagoComoAbandonado($pago, [
                     'verificacion_no_encontrado' => $resultado['response'] ?? ['detalle' => $resultado['message'] ?? 'Sin registro'],
                     'motivo_abandono' => "Sin registro en ZonaPagos tras {$minutosLimite} minutos.",
@@ -440,10 +445,23 @@ class ZonaPagosService
 
         $datosActualizacion = $this->construirDatosActualizacionPago($pago, $resultado['data'] ?? [], $datosTransaccion);
 
+        if ($pago->compra->gestion_abonos && $nuevoEstado->estado_final_inscripcion) {
+            $importeBanco = str_replace(',', '.', $datosTransaccion['dbl_valor_pagado'] ?? '');
+            if (! is_numeric($importeBanco) || ImporteMonetario::comparar($importeBanco, $pago->valor) !== 0) {
+                Log::warning('El importe del abono informado por ZonaPagos requiere conciliación.', ['pago_id' => $pago->id]);
+
+                return ['success' => false, 'actualizado' => false, 'pago' => $pago, 'message' => 'El importe confirmado requiere revisión de Finanzas.'];
+            }
+        }
+
+        if ($abonoCerrado && ! $nuevoEstado->estado_final_inscripcion) {
+            return ['success' => true, 'actualizado' => false, 'estado' => $pago->estadoPago->nombre, 'pago' => $pago, 'motivo' => 'ya_finalizado'];
+        }
+
         // 5. Si continúa pendiente en pasarela (888, 999, 200, 4001)
         if ($nuevoEstado->estado_pendiente) {
             // 4001 (Pendiente por CR en tarjeta) puede tardar ~24h según manual v5.0: NO expirar a los 45 min
-            if ($evaluarAbandono && $estaVencido && $codigoEstadoExterno !== self::CODIGO_ESTADO_PENDIENTE_CR) {
+            if (! $pago->compra->gestion_abonos && $evaluarAbandono && $estaVencido && $codigoEstadoExterno !== self::CODIGO_ESTADO_PENDIENTE_CR) {
                 return $this->marcarPagoComoAbandonado($pago, array_merge(
                     $datosActualizacion['gateway_response'],
                     ['motivo_abandono' => "Transacción en estado {$codigoEstadoExterno} tras {$minutosLimite} minutos sin concretar."]
@@ -566,7 +584,7 @@ class ZonaPagosService
      */
     protected function vincularMatriculaLegacySiAplica(Pago $pago): void
     {
-        if (! $pago->compra_id) {
+        if (! $pago->compra_id || $pago->compra?->gestion_abonos) {
             return;
         }
 

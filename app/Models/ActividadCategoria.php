@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,6 +16,16 @@ class ActividadCategoria extends Model
     protected $table = 'actividad_categorias';
 
     protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return ['solo_invitaciones_directas' => 'boolean'];
+    }
+
+    public function scopeDeVenta(Builder $query): Builder
+    {
+        return $query->where($this->qualifyColumn('solo_invitaciones_directas'), false);
+    }
 
     public function materia()
     {

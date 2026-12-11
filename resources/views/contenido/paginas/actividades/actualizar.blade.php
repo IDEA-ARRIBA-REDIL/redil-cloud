@@ -714,6 +714,17 @@ $configData = Helper::appClasses();
                                         </label>
                                     </div>
 
+                                    <div class="mb-3 col-md-3">
+                                        <label for="enviarComprobanteCompleto" class="small fw-medium mb-1 d-block">Enviar comprobante completo</label>
+                                        <input type="hidden" name="enviar_comprobante_completo" value="0">
+                                        <label class="switch switch-lg">
+                                            <input id="enviarComprobanteCompleto" name="enviar_comprobante_completo" type="checkbox" value="1" class="switch-input"
+                                                @checked(old('enviar_comprobante_completo', $actividad->enviar_comprobante_completo)) aria-describedby="ayudaComprobanteCompleto">
+                                            <span class="switch-toggle-slider"><span class="switch-on"></span><span class="switch-off"></span></span>
+                                        </label>
+                                        <div id="ayudaComprobanteCompleto" class="form-text">Con la opción desactivada, el correo adjunta el ticket de ingreso.</div>
+                                    </div>
+
                                      <!-- Mostrar en próximas actividades -->
                                      <div class="mb-3 col-md-3">
                                         <div class="small fw-medium mb-1">¿Ver en próximas actividades?</div>

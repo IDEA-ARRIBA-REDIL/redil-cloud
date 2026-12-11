@@ -13,12 +13,17 @@ use App\Models\Inscripcion;
 use App\Models\Moneda;
 use App\Models\Pago;
 use App\Models\RespuestaElementoFormulario;
+use App\Models\TipoIdentificacion;
 use App\Models\User;
+use App\Services\BepayActividadService;
+use App\Services\ImporteMonetario;
+use Brick\Math\BigDecimal;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class Carrito extends Component
@@ -82,19 +87,22 @@ class Carrito extends Component
     // Datos para inscripción de invitados/no logueados
     public $nombreComprador;
 
+    public $tipoIdentificacionComprador;
+
     public $identificacionComprador;
 
     public $EmailComprador;
 
     public $telefonoComprador;
 
-    public function rules()
+    public function rules(): array
     {
         $rules = [];
 
         // Aplica estas reglas SOLO si el usuario no ha iniciado sesión Y la actividad lo permite.
-        if (! Auth::check() && ! $this->actividad->tipo->requiere_inicio_sesion) {
+        if (Auth::guest() && $this->actividad->permiteCarritoSinSesion()) {
             $rules['nombreComprador'] = 'required|string|min:3';
+            $rules['tipoIdentificacionComprador'] = ['bail', 'required', 'integer', Rule::exists(TipoIdentificacion::class, 'id')->where('activo', true)->withoutTrashed()];
             $rules['identificacionComprador'] = 'required|string|min:5';
             $rules['EmailComprador'] = 'required|email';
             $rules['telefonoComprador'] = 'required|numeric|digits_between:7,15';
@@ -103,10 +111,13 @@ class Carrito extends Component
         return $rules;
     }
 
-    public function messages()
+    public function messages(): array
     {
         return [
             'nombreComprador.required' => 'El nombre completo es obligatorio.',
+            'tipoIdentificacionComprador.required' => 'Selecciona un tipo de identificación.',
+            'tipoIdentificacionComprador.integer' => 'Selecciona un tipo de identificación válido.',
+            'tipoIdentificacionComprador.exists' => 'Selecciona un tipo de identificación disponible.',
             'identificacionComprador.required' => 'El número de identificación es obligatorio.',
             'EmailComprador.required' => 'El correo electrónico es obligatorio.',
             'EmailComprador.email' => 'El formato del correo no es válido.',
@@ -122,6 +133,7 @@ class Carrito extends Component
      */
     public function mount(Actividad $actividad, ?int $compraId = null)
     {
+        abort_if(app(\App\Services\AbonosActividadService::class)->aplica($actividad), 404);
         $this->actividad = $actividad;
         $this->configuracion = Configuracion::first();
         $this->fechaHoy = Carbon::now()->format('Y-m-d');
@@ -321,15 +333,15 @@ class Carrito extends Component
 
             $todosLosIds = $categoriasUsuario->pluck('id')->merge($categoriasParientesIds)->unique();
 
-            $this->categoriasCompraPermitidas = $this->actividad->categorias()
+            $this->categoriasCompraPermitidas = $this->actividad->categoriasDeVenta()
                 ->whereIn('id', $todosLosIds)
                 ->get();
 
         } else {
-            $this->categoriasCompraPermitidas = $this->actividad->categorias;
+            $this->categoriasCompraPermitidas = $this->actividad->categoriasDeVenta;
         }
 
-        foreach ($this->actividad->categorias as $categoria) {
+        foreach ($this->categoriasCompraPermitidas as $categoria) {
             $this->cantidades[$categoria->id] = 1;
         }
     }
@@ -421,7 +433,7 @@ class Carrito extends Component
     public function agregarAlCarrito($categoriaId)
     {
 
-        $categoria = ActividadCategoria::find($categoriaId);
+        $categoria = $this->actividad->categoriasDeVenta()->find($categoriaId);
         if (! $categoria) {
             return;
         }
@@ -496,6 +508,14 @@ class Carrito extends Component
 
         DB::beginTransaction();
         try {
+            Compra::query()->lockForUpdate()->findOrFail($this->compraActual->id);
+            if (app(BepayActividadService::class)->intentoEnCheckout($this->compraActual->refresh())) {
+                DB::rollBack();
+                $this->dispatch('mostrarMensaje', ['mensaje' => 'Consulta primero el resultado del pago de BePay.', 'tipo' => 'error']);
+
+                return;
+            }
+
             // Revertir el aforo ocupado
             foreach ($this->compraActual->carritos as $item) {
                 ActividadCategoria::find($item->actividad_categoria_id)->decrement('aforo_ocupado', $item->cantidad);
@@ -527,6 +547,7 @@ class Carrito extends Component
      */
     public function procesarRegistro()
     {
+        abort_if(app(\App\Services\AbonosActividadService::class)->aplica($this->actividad), 404);
         // 1. VALIDACIONES INICIALES
         if (empty($this->carrito)) {
             return;
@@ -534,10 +555,7 @@ class Carrito extends Component
 
         $this->resetErrorBag();
 
-        // Validar campos de contacto si no está logueado
-        if (! Auth::check()) {
-            $this->validate();
-        }
+        $datosInvitado = Auth::guest() ? $this->validate() : [];
 
         // Validar campos requeridos del formulario si existen
         $erroresEncontrados = false;
@@ -562,21 +580,35 @@ class Carrito extends Component
         DB::beginTransaction();
 
         try {
-            // 2. VALIDACIÓN DE AFORO Y CÁLCULO TOTAL
+            $monedaId = (int) ($this->monedaSeleccionada ?: 1);
+            $lineas = [];
             foreach ($this->carrito as $categoriaId => $item) {
-                $cat = ActividadCategoria::find($categoriaId);
-                $disponible = $cat->aforo - $cat->aforo_ocupado;
-                if ($item['cantidad'] > $disponible) {
+                $cat = $this->actividad->categoriasDeVenta()->lockForUpdate()->find($categoriaId);
+                if (! $cat) {
+                    throw new \Exception('La categoría seleccionada no está disponible para compra.');
+                }
+                $cantidad = filter_var($item['cantidad'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if (! $cantidad || ($cat->aforo !== null && $cantidad > $cat->aforo - $cat->aforo_ocupado)) {
                     throw new \Exception("No hay cupos suficientes para '{$cat->nombre}'.");
                 }
-                $cat->increment('aforo_ocupado', $item['cantidad']);
+
+                $tarifa = $cat->monedas()->whereKey($monedaId)->first()?->pivot->valor;
+                if ($tarifa === null && ! $this->actividad->tipo->es_gratuita) {
+                    throw new \Exception("La categoría '{$cat->nombre}' no tiene precio en la moneda elegida.");
+                }
+
+                $lineas[] = ['id' => $cat->id, 'cantidad' => $cantidad, 'precio' => ImporteMonetario::normalizar($tarifa)];
+                $cat->increment('aforo_ocupado', $cantidad);
             }
-            $totalCompra = $this->calcularTotal();
+            $totalCompra = ImporteMonetario::sumar(array_map(
+                fn (array $linea): string => (string) BigDecimal::of($linea['precio'])->multipliedBy($linea['cantidad']),
+                $lineas,
+            ));
 
             // 3. CREACIÓN DE LA COMPRA
             $datosCompra = [
                 'actividad_id' => $this->actividad->id,
-                'moneda_id' => $this->monedaSeleccionada ?: 1,
+                'moneda_id' => $monedaId,
                 'fecha' => $this->fechaHoy,
                 'valor' => $totalCompra,
                 'estado' => 1,
@@ -596,6 +628,9 @@ class Carrito extends Component
                 $datosCompra['identificacion_comprador'] = $this->identificacionComprador;
                 $datosCompra['telefono_comprador'] = $this->telefonoComprador;
                 $datosCompra['email_comprador'] = $this->EmailComprador;
+                if (isset($datosInvitado['tipoIdentificacionComprador'])) {
+                    $datosCompra['tipo_identificacion_comprador_id'] = $datosInvitado['tipoIdentificacionComprador'];
+                }
             }
 
             $compra = Compra::create($datosCompra);
@@ -613,7 +648,7 @@ class Carrito extends Component
 
             // 5. CARRILLO COMPRA E INSCRIPCIÓN PRINCIPAL
             $inscripcionPrincipal = null;
-            foreach ($this->carrito as $item) {
+            foreach ($lineas as $item) {
                 ActividadCarritoCompra::create([
                     'actividad_id' => $this->actividad->id,
                     'compra_id' => $compra->id,
@@ -717,6 +752,8 @@ class Carrito extends Component
 
             // 9. REDIRECCIÓN
             if ($totalCompra > 0) {
+                app(BepayActividadService::class)->recordarCompra($compra);
+
                 return redirect()->route('carrito.checkout', ['compra' => $compra, 'actividad' => $this->actividad]);
             } else {
                 return redirect()->route('carrito.inscripcionFinalizada', ['inscripcion' => $inscripcionPrincipal, 'actividad' => $this->actividad]);
@@ -802,9 +839,12 @@ class Carrito extends Component
     public function render()
     {
         $this->generarCamposAdicionalesHtml();
+        $mostrarDatosComprador = Auth::guest() && $this->actividad->permiteCarritoSinSesion();
 
         return view('livewire.carrito.carrito', [
             'total' => $this->calcularTotal(),
+            'mostrarDatosComprador' => $mostrarDatosComprador,
+            'tiposIdentificacion' => $mostrarDatosComprador ? TipoIdentificacion::paraSelect()->get(['id', 'nombre']) : null,
         ]);
     }
 }

@@ -273,6 +273,13 @@
                   <label class="form-check-label" for="restriccion_por_categoria">Activar restricciones por categoría</label>
                 </div>
               </div>
+              <div class="col-12">
+                <div class="form-check form-switch mb-2">
+                  <input type="hidden" name="enviar_comprobante_completo" value="0">
+                  <input class="form-check-input" type="checkbox" id="enviarComprobanteCompleto" name="enviar_comprobante_completo" value="1" @checked(old('enviar_comprobante_completo'))>
+                  <label class="form-check-label" for="enviarComprobanteCompleto">Enviar comprobante completo en el correo</label>
+                </div>
+              </div>
             </div>
 
             <div class="mb-3">

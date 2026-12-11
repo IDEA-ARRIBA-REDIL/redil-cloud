@@ -10,9 +10,9 @@ use Illuminate\Validation\ValidationException;
 
 class RegistroPagoTaquillaService
 {
-    public function registrar(Compra $compra, Caja $caja, array $pagos, string $operacionId, int $categoriaId, bool $pagoCompleto = true): void
+    public function registrar(Compra $compra, Caja $caja, array $pagos, string $operacionId, int $categoriaId, bool $pagoCompleto = true, ?int $periodoAbonoId = null): void
     {
-        $compra->getConnection()->transaction(function () use ($compra, $caja, $pagos, $operacionId, $categoriaId, $pagoCompleto): void {
+        $compra->getConnection()->transaction(function () use ($compra, $caja, $pagos, $operacionId, $categoriaId, $pagoCompleto, $periodoAbonoId): void {
             $compra = Compra::query()->lockForUpdate()->findOrFail($compra->id);
             $caja = Caja::query()->lockForUpdate()->findOrFail($caja->id);
             $existentes = Pago::query()->where('operacion_id', $operacionId)->get();
@@ -32,6 +32,13 @@ class RegistroPagoTaquillaService
             $finanzas = app(EstadoFinancieroService::class);
             $total = ImporteMonetario::sumar(array_column($pagos, 'valor'));
             $saldoResultante = ImporteMonetario::sumar([$finanzas->totalAprobado($compra), $total]);
+            $pendienteBepay = $compra->pagos()->where('moneda_id', $compra->moneda_id)->where('anulado_pdp', false)
+                ->whereRelation('tipoPago', 'key_reservada', BepayActividadService::METODO)
+                ->whereRelation('estadoPago', 'estado_pendiente', true)->sum('valor');
+            if (ImporteMonetario::comparar($pendienteBepay, 0) > 0
+                && ImporteMonetario::comparar(ImporteMonetario::sumar([$saldoResultante, $pendienteBepay]), $compra->valor) > 0) {
+                throw ValidationException::withMessages(['pagos' => 'Verifica el pago pendiente de BePay antes de cobrar ese saldo en taquilla.']);
+            }
             if (ImporteMonetario::comparar($total, 0) <= 0 || ImporteMonetario::comparar($saldoResultante, $compra->valor) > 0 || ($pagoCompleto && ImporteMonetario::comparar($saldoResultante, $compra->valor) !== 0)) {
                 throw ValidationException::withMessages(['pagos' => 'El importe no corresponde al saldo vigente de la compra.']);
             }
@@ -60,6 +67,7 @@ class RegistroPagoTaquillaService
                     'actividad_categoria_id' => $categoriaId, 'registro_caja_id' => $caja->id,
                     'codigo_vaucher' => $datos['codigo_vaucher'] ?? null,
                     'operacion_id' => $operacionId, 'operacion_linea' => $linea,
+                    ...($compra->gestion_abonos ? ['abono_categoria_id' => $periodoAbonoId] : []),
                 ]);
             }
             $finanzas->reconciliarCompra($compra);

@@ -58,6 +58,7 @@ class HistorialTransacciones extends Component
     public function anularCompra($compraId)
     {
         $compra = Compra::find($compraId);
+        abort_if($compra?->gestion_abonos, 403, 'Gestiona la cancelación desde los abonos de la actividad.');
 
         if ($compra) {
             $compra->estado = 4;

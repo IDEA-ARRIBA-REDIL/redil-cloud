@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\Helpers;
+use App\Models\Abono;
 use App\Models\AbonoCategoria;
 use App\Models\Actividad;
 use App\Models\ActividadCategoria; // Útil para depurar
@@ -13,6 +14,7 @@ use App\Models\EstadoCivil;
 use App\Models\EstadoPasoCrecimientoUsuario;
 use App\Models\Inscripcion;
 use App\Models\Moneda;
+use App\Models\Pago;
 use App\Models\PasoCrecimiento;
 use App\Models\Periodo;
 use App\Models\RangoEdad;
@@ -24,10 +26,14 @@ use App\Models\TipoPago;
 use App\Models\TipoServicioGrupo;
 use App\Models\TipoUsuario;
 use App\Models\User;
+use App\Services\AbonosActividadService;
+use App\Services\ImporteMonetario;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -263,6 +269,8 @@ class ActividadController extends Controller
             $nueva_actividad->punto_de_pago = $actividad_original->punto_de_pago;
             $nueva_actividad->incremento_pdp = $actividad_original->incremento_pdp;
             $nueva_actividad->permite_personas_externas = $actividad_original->permite_personas_externas;
+            $nueva_actividad->mostrar_consulta_compras_abonos = $actividad_original->mostrar_consulta_compras_abonos ?? true;
+            $nueva_actividad->enviar_comprobante_completo = $actividad_original->enviar_comprobante_completo ?? false;
             $nueva_actividad->color = $actividad_original->color;
             $nueva_actividad->fondo = $actividad_original->fondo;
             $nueva_actividad->label_destinatario = $actividad_original->label_destinatario;
@@ -303,34 +311,33 @@ class ActividadController extends Controller
 
             $actividad_original->load('tipo');
 
+            $periodosDuplicados = [];
             foreach ($actividad_original->categorias as $categoria_original) {
                 // Primero, duplicamos la categoría y sus RESTRICCIONES (sin precios).
                 $nueva_categoria = $this->duplicarCategoriaBase($categoria_original, $nueva_actividad->id);
 
-                // Ahora, duplicamos el tipo de precio correcto según el tipo de actividad.
+                foreach ($categoria_original->monedas as $moneda) {
+                    $nueva_categoria->monedas()->attach($moneda->id, [
+                        'valor' => $moneda->pivot->valor,
+                        'novedad_id' => $moneda->pivot->novedad_id,
+                    ]);
+                }
 
-                // CASO 1: La actividad permite abonos
                 if ($actividad_original->tipo->permite_abonos == true) {
-                    // Buscamos y duplicamos ÚNICAMENTE desde la tabla 'abono_categoria'.
-                    $registros_abono_originales = AbonoCategoria::where('actividad_categoria_id', $categoria_original->id)->get();
+                    $registros_abono_originales = AbonoCategoria::where('actividad_categoria_id', $categoria_original->id)->whereHas('abono')->with('abono')->get();
                     foreach ($registros_abono_originales as $registro_abono) {
+                        $periodosDuplicados[$registro_abono->abono_id] ??= Abono::create([
+                            'fecha_inicio' => $registro_abono->abono->fecha_inicio,
+                            'fecha_fin' => $registro_abono->abono->fecha_fin,
+                        ])->id;
                         AbonoCategoria::create([
-                            'abono_id' => $registro_abono->abono_id,
+                            'abono_id' => $periodosDuplicados[$registro_abono->abono_id],
                             'actividad_categoria_id' => $nueva_categoria->id,
                             'valor' => $registro_abono->valor,
                             'moneda_id' => $registro_abono->moneda_id,
                         ]);
                     }
 
-                    // CASO 2: Es cualquier otro tipo de actividad (Escuelas o General)
-                } else {
-                    // Buscamos y duplicamos ÚNICAMENTE desde la tabla 'actividad_categoria_monedas'.
-                    foreach ($categoria_original->monedas as $moneda) {
-                        $nueva_categoria->monedas()->attach($moneda->id, [
-                            'valor' => $moneda->pivot->valor,
-                            'novedad_id' => $moneda->pivot->novedad_id,
-                        ]);
-                    }
                 }
             }
 
@@ -451,6 +458,9 @@ class ActividadController extends Controller
         $actividad->mostrar_en_proximas_actividades = $request->has('mostrar_en_proximas_actividades');
         $actividad->totalmente_publica = $request->has('totalmente_publica');
         $actividad->restriccion_por_categoria = $request->has('restriccion_por_categoria');
+        if ($request->has('enviar_comprobante_completo')) {
+            $actividad->enviar_comprobante_completo = $request->boolean('enviar_comprobante_completo');
+        }
 
         if ($request->habilitadoPDP == 'on' || $request->habilitada_pdp == '1') {
             $actividad->punto_de_pago = true;
@@ -1069,6 +1079,9 @@ class ActividadController extends Controller
         $actividad->fecha_cierre = $request->fecha_cierre;
         $actividad->fecha_inicio = $request->fecha_inicio;
         $actividad->estado_inscripcion_defecto = $request->estadoInscripcion;
+        if ($request->has('enviar_comprobante_completo')) {
+            $actividad->enviar_comprobante_completo = $request->boolean('enviar_comprobante_completo');
+        }
         $vacio = [];
 
         // Limpieza y decodificación del texto
@@ -1782,7 +1795,7 @@ class ActividadController extends Controller
         // Esto simplifica la lógica en la vista para mostrar "Comprar" o "Inscribirme".
         $esActividadDePago = false;
         if (! $actividad->tipo->tipo_escuelas && ! $actividad->tipo->permite_abonos) {
-            $esActividadDePago = $actividad->categorias->some(function ($categoria) {
+            $esActividadDePago = $actividad->categoriasDeVenta->some(function ($categoria) {
                 // Asumimos la moneda principal (ID 1) para la comprobación.
                 $precio = $categoria->monedas()->where('moneda_id', 1)->first()?->pivot->valor ?? 0;
 
@@ -1790,18 +1803,20 @@ class ActividadController extends Controller
             });
         }
 
+        $modoAbonos = app(AbonosActividadService::class)->aplica($actividad);
+        $comprasAbonos = collect();
+        $pagosConComprobante = collect();
+
         // --- 2. LÓGICA PARA USUARIOS AUTENTICADOS ---
         if (Auth::check()) {
             $usuario = Auth::user();
 
-            // --- Búsqueda del Historial del Usuario con esta Actividad ---
-
-            // a) Buscamos si ya existe una COMPRA para el usuario en esta actividad.
-            $compraExistente = Compra::where('user_id', $usuario->id)
-                ->where('actividad_id', $actividad->id)
-                ->with('pagos.estadoPago', 'pagos.moneda')
-                ->latest('id')
-                ->first();
+            $comprasDelUsuario = Compra::where('user_id', $usuario->id)->where('actividad_id', (string) $actividad->id)->latest('id');
+            if ($modoAbonos) {
+                $comprasAbonos = $this->comprasPorAbonosDelPerfil($comprasDelUsuario);
+            } else {
+                $compraExistente = $comprasDelUsuario->with('pagos.estadoPago', 'pagos.moneda')->first();
+            }
 
             $pagoExistente = $compraExistente?->pagos()->latest('id')->first();
             $estadoPagoObj = $pagoExistente?->estadoPago;
@@ -1814,6 +1829,9 @@ class ActividadController extends Controller
             // b) Buscamos las inscripciones. Pueden estar asociadas a una compra o ser gratuitas.
             if ($compraExistente) {
                 $inscripcionesExistentes = Inscripcion::where('compra_id', $compraExistente->id)->get();
+                if ($actividad->enviar_comprobante_completo && $inscripcionesExistentes->isNotEmpty()) {
+                    $pagosConComprobante = app(\App\Services\EstadoFinancieroService::class)->pagosAprobados($compraExistente)->pluck('id')->flip();
+                }
             } else {
                 $inscripcionesExistentes = Inscripcion::where('user_id', $usuario->id)
                     ->whereNull('compra_id')
@@ -1855,7 +1873,7 @@ class ActividadController extends Controller
             // --- Validación de Requisitos para Comprar / Matricularse ---
             // Solo omitimos la comprobación de requisitos si el pago ya está CONFIRMADO o PENDIENTE.
             // Si el intento fue anulado/fallido o no hay compra, permitimos validar requisitos para volver a intentar.
-            if (! $pagoConfirmado && ! $pagoPendiente) {
+            if (! $modoAbonos && ! $pagoConfirmado && ! $pagoPendiente) {
                 if ($actividad->tipo->tipo_escuelas || $actividad->restriccion_por_categoria) {
                     $actividadEstados = collect([]);
                     $categoriasEstado = $actividad->validarCategoriasParaPerfil($usuario);
@@ -1884,14 +1902,17 @@ class ActividadController extends Controller
             'mensajesError' => $mensajesError,
 
             // Todas las categorías para la pestaña "Precios"
-            'categoriasActividad' => $actividad->categorias()->orderBy('id', 'asc')->get(),
+            'categoriasActividad' => $actividad->categoriasDeVenta()->orderBy('id', 'asc')->get(),
 
             // Categorías que el usuario tiene permitido comprar
             'categoriasCompra' => $categoriasCompra,
 
             // Variables del Historial del Usuario y Banderas de Pago
+            'modoAbonos' => $modoAbonos,
+            'comprasAbonos' => $comprasAbonos,
             'compraExistente' => $compraExistente,
             'inscripcionesExistentes' => $inscripcionesExistentes,
+            'pagosConComprobante' => $pagosConComprobante,
             'matriculaExistente' => $matriculaExistente,
             'esActividadDePago' => $esActividadDePago,
             'pagoConfirmado' => $pagoConfirmado ?? false,
@@ -1904,6 +1925,33 @@ class ActividadController extends Controller
             'actividadEstados' => $actividadEstados ?? collect(),
             'hayDisponibles' => $hayDisponibles ?? true,
         ]);
+    }
+
+    private function comprasPorAbonosDelPerfil(Builder $comprasDelUsuario): Collection
+    {
+        $compras = $comprasDelUsuario->where('gestion_abonos', true)->with(['inscripciones.user', 'moneda'])->get();
+        if ($compras->isEmpty()) {
+            return collect();
+        }
+
+        $pagosDeCompras = Pago::query()->whereIn('compra_id', $compras->modelKeys())
+            ->whereHas('compra', fn (Builder $compra): Builder => $compra->whereColumn('compras.moneda_id', 'pagos.moneda_id'))
+            ->with('estadoPago');
+
+        $aprobadosPorCompra = (clone $pagosDeCompras)->aprobadosParaInscripcion()->get()->groupBy('compra_id');
+        $pendientesPorCompra = $pagosDeCompras->intentosDeAbonoVigentes()->whereNull('abono_archivado_at')->get()->groupBy('compra_id');
+
+        return $compras->map(function (Compra $compra) use ($aprobadosPorCompra, $pendientesPorCompra): array {
+            $aprobados = $aprobadosPorCompra->get($compra->id, collect())->keyBy('id');
+            $pendientes = $pendientesPorCompra->get($compra->id, collect());
+
+            return [
+                'compra' => $compra,
+                'pagos' => $aprobados->concat($pendientes)->unique('id')->sortByDesc('id'),
+                'aprobados' => $aprobados,
+                'totalAprobado' => ImporteMonetario::sumar($aprobados->pluck('valor')),
+            ];
+        });
     }
 
     public function uploadPortada(Request $request): \Illuminate\Http\JsonResponse
@@ -2004,6 +2052,8 @@ class ActividadController extends Controller
 
     public function gestionarInscripciones(Inscripcion $inscripcion)
     {
+        abort_if($inscripcion->es_invitacion_directa, 404);
+
         return view('contenido.paginas.actividades.gestionar-inscripciones', [
             'inscripcion' => $inscripcion,
         ]);

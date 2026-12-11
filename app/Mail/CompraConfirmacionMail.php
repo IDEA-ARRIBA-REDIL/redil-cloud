@@ -7,6 +7,7 @@ use App\Models\Compra;
 use App\Models\Inscripcion;
 use App\Models\Matricula;
 use App\Models\Pago;
+use App\Services\ComprobanteActividadService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
@@ -78,6 +79,13 @@ class CompraConfirmacionMail extends Mailable
      */
     public function attachments(): array
     {
+        if ($this->actividad?->enviar_comprobante_completo && $this->inscripcion) {
+            $comprobante = app(ComprobanteActividadService::class);
+            if ($comprobante->puedeEmitir($this->inscripcion, $this->pago)) {
+                return [$comprobante->adjunto($this->inscripcion, $this->pago)];
+            }
+        }
+
         // Generamos el PDF usando una nueva vista específica para el ticket de compra.
         $pdf = Pdf::loadView('contenido.paginas.actividades.compra-ticket', [
             'compra' => $this->compra,

@@ -48,13 +48,18 @@ class EstadoFinancieroService
             ]));
             $actual->estado_pago_id = $estado->id;
             $actual->tipo_pago_id = $tipo;
+            if ($compra->gestion_abonos && $estado->estado_final_inscripcion && ! $estado->estado_pendiente && ! $estado->estado_anulado_inscripcion) {
+                $actual->abono_archivado_at = null;
+            }
             $actual->save();
             $actual->unsetRelation('estadoPago');
-            Matricula::query()->where('compra_id', $compra->id)->where('pago_id', $actual->id)
-                ->update(['tipo_pago_id' => $tipo, 'estado_pago_id' => $estado->id]);
+            if (! $compra->gestion_abonos) {
+                Matricula::query()->where('compra_id', $compra->id)->where('pago_id', $actual->id)
+                    ->update(['tipo_pago_id' => $tipo, 'estado_pago_id' => $estado->id]);
+            }
             $this->reconciliarCompra($compra);
 
-            if (! $estado->estado_pendiente && ! $estado->estado_final_inscripcion) {
+            if (! $compra->gestion_abonos && ! $estado->estado_pendiente && ! $estado->estado_final_inscripcion) {
                 $this->limpiarReservasFallidas($actual);
             }
 
@@ -64,8 +69,7 @@ class EstadoFinancieroService
 
     public function pagosAprobados(Compra $compra): Builder
     {
-        return Pago::query()->where('compra_id', $compra->id)->where('moneda_id', $compra->moneda_id)->where('anulado_pdp', false)
-            ->whereHas('estadoPago', fn (Builder $query): Builder => $query->where('estado_final_inscripcion', true)->where('estado_anulado_inscripcion', false));
+        return Pago::query()->where('compra_id', $compra->id)->where('moneda_id', $compra->moneda_id)->aprobadosParaInscripcion();
     }
 
     public function totalAprobado(Compra $compra): string
@@ -77,6 +81,11 @@ class EstadoFinancieroService
     public function reconciliarCompra(Compra $compra): void
     {
         $total = $this->totalAprobado($compra);
+        if ($compra->gestion_abonos) {
+            app(AbonosActividadService::class)->conciliar($compra, $total);
+
+            return;
+        }
         $pendiente = $compra->pagos()->where(fn (Builder $query): Builder => $query->whereNull('estado_pago_id')->orWhereHas('estadoPago', fn (Builder $estado): Builder => $estado->where('estado_pendiente', true)))->exists();
         if (ImporteMonetario::comparar($total, $compra->valor) >= 0 && $this->pagosAprobados($compra)->exists()) {
             $compra->update(['estado' => Compra::PAGADA]);

@@ -9,13 +9,26 @@ use App\Models\ActividadCategoria; // Servicio canónico unificado
 use App\Models\Compra;     // Asegúrate que esté importado
 use App\Models\Configuracion;
 use App\Models\EstadoPago;
+use App\Models\IntentoPagoBepay;
 use App\Models\Matricula;
 use App\Models\Moneda;
 use App\Models\Pago;
+use App\Models\TipoIdentificacion;
+use App\Models\TipoPago;
 use App\Models\User;
+use App\Services\AbonosActividadService;
+use App\Services\AbonoZonaPagosService;
+use App\Services\AccesoCompraAbonos;
+use App\Services\BepayActividadService;
+use App\Services\EstadoFinancieroService;
 use App\Services\ZonaPagosService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Checkout extends Component
@@ -35,6 +48,8 @@ class Checkout extends Component
     public $mostrarPaymentTabs;
 
     public $nombreComprador;
+
+    public $tipoIdentificacionComprador;
 
     public $identificacionComprador;
 
@@ -77,6 +92,12 @@ class Checkout extends Component
 
     public ?int $pagoIdEsperando = null;
 
+    #[Locked]
+    public ?int $borradorAbonoId = null;
+
+    #[Locked]
+    public ?string $referenciaBepay = null;
+
     public function mount(Actividad $actividad, Compra $compra)
     {
         $this->actividad = $actividad;
@@ -84,7 +105,27 @@ class Checkout extends Component
         $this->configuracion = Configuracion::find(1);
         $this->moneda = Moneda::find($this->compra->moneda_id);
         $this->mostrarPaymentTabs = true;
-        $this->tiposPagoActividad = $this->actividad->tiposPago()->with('estadosPago')->get();
+
+        if ($compra->gestion_abonos) {
+            $this->autorizarCheckoutAbono();
+            $borrador = app(AccesoCompraAbonos::class)->borrador($compra);
+            abort_unless($borrador !== null, 404);
+            $this->borradorAbonoId = $borrador->id;
+            $this->valorAPagarAhora = $borrador->valor;
+            $this->valorTotalCategoria = $compra->valor;
+            $this->pagosAnteriores = app(EstadoFinancieroService::class)->pagosAprobados($compra)->get(['id', 'valor']);
+            $this->tiposPagoActividad = $this->mediosAbono();
+            $this->tipoPagoSeleccionado = $this->tiposPagoActividad->first()?->id;
+
+            return;
+        }
+
+        $bepay = app(BepayActividadService::class);
+        $puedeUsarBepay = (int) $compra->actividad_id === (int) $actividad->id && $bepay->permiteAcceso($compra);
+        $this->referenciaBepay = $puedeUsarBepay ? $bepay->intentoEnCheckout($compra)?->referencia : null;
+        $this->tiposPagoActividad = $this->actividad->tiposPago()->with('estadosPago')->get()
+            ->filter(fn (TipoPago $tipo): bool => $tipo->key_reservada !== BepayActividadService::METODO
+                || ($puedeUsarBepay && $bepay->disponible($compra, $tipo)))->values();
         $this->tipoPagoSeleccionado = $this->tiposPagoActividad->first()?->id;
 
         if (auth()->check()) {
@@ -137,11 +178,11 @@ class Checkout extends Component
         }
     }
 
-    protected function rules()
+    protected function rules(): array
     {
         // Las reglas solo se aplican si el usuario es un invitado.
         if (! auth()->check()) {
-            return [
+            $reglas = [
                 'nombreComprador' => 'required|string|min:3',
                 'identificacionComprador' => 'required|string|min:5',
                 'EmailComprador' => 'required|email',
@@ -149,6 +190,17 @@ class Checkout extends Component
                 'telefonoComprador' => 'required|string|min:7',
                 'aceptarTerminos' => $this->actividad->terminos_y_condiciones ? 'accepted' : 'nullable',
             ];
+
+            if ($this->actividad->permiteCarritoSinSesion()) {
+                $reglas['tipoIdentificacionComprador'] = [
+                    'bail',
+                    'nullable',
+                    'integer',
+                    Rule::exists(TipoIdentificacion::class, 'id')->where('activo', true)->withoutTrashed(),
+                ];
+            }
+
+            return $reglas;
         }
 
         // Si el usuario está autenticado, validamos solo los términos si existen
@@ -157,10 +209,12 @@ class Checkout extends Component
         ];
     }
 
-    protected function messages()
+    protected function messages(): array
     {
         return [
             'nombreComprador.required' => 'El nombre completo es obligatorio.',
+            'tipoIdentificacionComprador.integer' => 'Selecciona un tipo de identificación válido.',
+            'tipoIdentificacionComprador.exists' => 'Selecciona un tipo de identificación disponible.',
             'identificacionComprador.required' => 'El número de identificación es obligatorio.',
             'EmailComprador.required' => 'El correo electrónico es obligatorio.',
             'EmailComprador.email' => 'El formato del correo no es válido.',
@@ -193,6 +247,12 @@ class Checkout extends Component
 
     public function redirigirAtrasAbono()
     {
+        if ($this->compra->gestion_abonos) {
+            $this->autorizarCheckoutAbono();
+            $this->volverACompraAbonos();
+
+            return;
+        }
 
         if ($this->actividad->elementos->count() > 0) {
             return redirect()->route('carrito.formulario', ['compra' => $this->compra, 'actividad' => $this->actividad]);
@@ -201,8 +261,14 @@ class Checkout extends Component
         }
     }
 
-    public function procesarPago()
+    public function procesarPago(): void
     {
+        if ($this->compra->gestion_abonos) {
+            $this->procesarAbono();
+
+            return;
+        }
+
         // Validar términos y condiciones si aplica
         if ($this->actividad->terminos_y_condiciones) {
             $this->validate([
@@ -215,10 +281,42 @@ class Checkout extends Component
             $this->validate();
         }
 
-        $tipoPago = \App\Models\TipoPago::find($this->tipoPagoSeleccionado);
+        $bloqueo = Cache::lock('carrito:pago:'.(tenant('id') ?? request()->getHost()).':'.$this->compra->id, 120);
+        if (! $bloqueo->get()) {
+            return;
+        }
+        try {
+            $this->procesarCompra();
+        } finally {
+            $bloqueo->release();
+        }
+    }
 
+    private function procesarCompra(): void
+    {
+        $bepay = app(BepayActividadService::class);
+        if ($intento = $bepay->intentoEnCheckout($this->compra->refresh())) {
+            abort_unless($bepay->permiteAcceso($this->compra), 403);
+            $this->redirectRoute('bepay.retorno', ['referencia' => $intento->referencia]);
+
+            return;
+        }
+
+        $tipoPago = TipoPago::find($this->tipoPagoSeleccionado);
         if (! $tipoPago) {
             $this->dispatch('mostrarMensaje', ['tipo' => 'error', 'titulo' => 'Error', 'mensaje' => 'Método de pago no válido.']);
+
+            return;
+        }
+
+        if ($tipoPago->key_reservada === BepayActividadService::METODO) {
+            abort_unless((int) $this->compra->actividad_id === (int) $this->actividad->id, 403);
+            $intento = $bepay->iniciar($this->compra, $tipoPago->id);
+            if ($this->urlBepayPendiente($intento)) {
+                $this->redirect($intento->pago->payment_url);
+            } else {
+                $this->redirectRoute('bepay.retorno', ['referencia' => $intento->referencia]);
+            }
 
             return;
         }
@@ -239,8 +337,116 @@ class Checkout extends Component
         }
     }
 
-    public function procesarPagoEfectivoPDP($tipoPago)
+    private function procesarAbono(): void
     {
+        $this->autorizarCheckoutAbono();
+        $this->validate([
+            'tipoPagoSeleccionado' => ['required', 'integer'],
+            'aceptarTerminos' => $this->actividad->terminos_y_condiciones ? 'accepted' : 'nullable',
+        ], ['tipoPagoSeleccionado.required' => 'Selecciona un medio de pago.']);
+
+        $acceso = app(AccesoCompraAbonos::class);
+        $borrador = $acceso->borrador($this->compra);
+        if (! $borrador || $borrador->id !== $this->borradorAbonoId) {
+            $this->volverACompraAbonos('Revisa el abono actual de la compra.');
+
+            return;
+        }
+
+        $tipo = $this->mediosAbono()->find($this->tipoPagoSeleccionado);
+        if (! $tipo) {
+            throw ValidationException::withMessages(['tipoPagoSeleccionado' => 'Selecciona un medio de pago disponible para esta compra.']);
+        }
+
+        if ($tipo->key_reservada === 'zona') {
+            $url = app(AbonoZonaPagosService::class)->iniciar($this->compra, $borrador->id, $tipo->id);
+            $acceso->retirarBorrador($this->compra, $borrador);
+            if ($url) {
+                $this->redirect($url);
+            } else {
+                $this->volverACompraAbonos('El intento está en verificación. Puedes consultar su estado aquí.');
+            }
+
+            return;
+        }
+
+        if ($tipo->key_reservada === BepayActividadService::METODO) {
+            $intento = app(BepayActividadService::class)->iniciar($this->compra, $tipo->id, $borrador->id);
+            $acceso->retirarBorrador($this->compra, $borrador);
+            if ($this->urlBepayPendiente($intento)) {
+                $this->redirect($intento->pago->payment_url);
+            } else {
+                $this->volverACompraAbonos($intento->estado_externo === 'INICIO_RECHAZADO'
+                    ? 'BePay rechazó el inicio del cobro. Puedes preparar otro abono.'
+                    : 'El intento de BePay está en verificación.');
+            }
+
+            return;
+        }
+
+        $abonos = app(AbonosActividadService::class);
+        if (data_get($borrador->gateway_response, 'abono_inicio_fallido') || ! $abonos->venceBorrador($borrador)->isFuture()) {
+            $this->volverACompraAbonos();
+
+            return;
+        }
+
+        $categoria = $this->compra->inscripciones()->firstOrFail()->categoriaActividad;
+        $limites = $abonos->limites($this->actividad, $categoria, $this->compra->moneda_id, $this->compra, $borrador->id);
+        $abonos->validarMonto($limites, $borrador->valor, $tipo, $this->compra->moneda_id);
+        if ($abonos->expirarBorrador($borrador, soloVencidos: false)) {
+            $acceso->retirarBorrador($this->compra, $borrador);
+            $this->volverACompraAbonos('Para continuar en el punto de pago, presenta la compra #'.$this->compra->id.' y tu identificación.');
+
+            return;
+        }
+
+        $this->volverACompraAbonos();
+    }
+
+    private function autorizarCheckoutAbono(): void
+    {
+        abort_unless((int) $this->compra->actividad_id === (int) $this->actividad->id
+            && app(AbonosActividadService::class)->aplica($this->actividad)
+            && app(AccesoCompraAbonos::class)->permite($this->compra), 403);
+    }
+
+    private function mediosAbono(): Collection
+    {
+        $medioEnLinea = app(AbonosActividadService::class)->medioEnLineaDeCompra($this->compra);
+
+        return $this->actividad->tiposPago()->where('tipos_pago.activo', true)
+            ->where(fn ($tipos) => $tipos->whereNull('tipos_pago.unica_moneda_id')
+                ->orWhere('tipos_pago.unica_moneda_id', $this->compra->moneda_id))
+            ->get()->filter(fn (TipoPago $tipo): bool => match ($tipo->key_reservada) {
+                'zona' => $medioEnLinea === null || $tipo->id === $medioEnLinea,
+                BepayActividadService::METODO => ($medioEnLinea === null || $tipo->id === $medioEnLinea)
+                    && app(BepayActividadService::class)->disponible($this->compra, $tipo),
+                default => $this->permiteAbonoEnPuntoDePago($tipo),
+            })->values();
+    }
+
+    private function urlBepayPendiente(IntentoPagoBepay $intento): bool
+    {
+        return $intento->revision === null && $intento->pago->estadoPago?->estado_pendiente && filled($intento->pago->payment_url);
+    }
+
+    private function permiteAbonoEnPuntoDePago(TipoPago $tipo): bool
+    {
+        return $tipo->habilitado_punto_pago && $this->actividad->punto_de_pago && $this->compra->user_id !== null;
+    }
+
+    private function volverACompraAbonos(?string $aviso = null): void
+    {
+        if ($aviso !== null) {
+            session()->flash('abono_aviso', $aviso);
+        }
+        $this->redirectRoute('carrito.abonoCarrito', ['compra' => $this->compra, 'actividad' => $this->actividad, 'primeraVez' => 0]);
+    }
+
+    private function procesarPagoEfectivoPDP(TipoPago $tipoPago): void
+    {
+        abort_if($this->compra?->gestion_abonos, 404);
         if (! $this->compra) {
             $this->dispatch('mostrarMensaje', ['tipo' => 'error', 'titulo' => 'Error', 'mensaje' => 'No se encuentra una compra válida para procesar.']);
 
@@ -253,20 +459,7 @@ class Checkout extends Component
             return;
         }
 
-        // Actualizar datos comprador
-        if (auth()->check()) {
-            $this->nombreComprador = $this->usuarioCompra->nombre(3) ?: 'Usuario Redil';
-            $this->identificacionComprador = $this->usuarioCompra->identificacion ?: '000000000';
-            $this->EmailComprador = $this->usuarioCompra->email ?: 'sin-email@redil.com';
-            $this->telefonoComprador = $this->usuarioCompra->telefono_movil ?: '111111111';
-        }
-
-        $this->compra->update([
-            'nombre_completo_comprador' => $this->nombreComprador,
-            'identificacion_comprador' => $this->identificacionComprador,
-            'email_comprador' => $this->EmailComprador,
-            'telefono_comprador' => $this->telefonoComprador,
-        ]);
+        $this->actualizarDatosComprador();
 
         $pagoParaProcesar = Pago::where('compra_id', $this->compra->id)->latest()->first();
 
@@ -318,18 +511,11 @@ class Checkout extends Component
         }
 
         // Redirigir a la vista de compra finalizada
-        return redirect()->route('carrito.compraFinalizada', ['pago' => $pagoParaProcesar->id]);
+        $this->redirectRoute('carrito.compraFinalizada', ['pago' => $pagoParaProcesar->id]);
     }
 
-    public function procesarPagoZonaPagos($tipoPago)
+    private function actualizarDatosComprador(): void
     {
-        if (! $this->compra) {
-            $this->dispatch('mostrarMensaje', ['tipo' => 'error', 'titulo' => 'Error', 'mensaje' => 'No se encuentra una compra válida para procesar.']);
-
-            return;
-        }
-
-        // Se actualizan los datos del comprador en la compra
         if (auth()->check()) {
             $this->nombreComprador = $this->usuarioCompra->nombre(3) ?: 'Usuario Redil';
             $this->identificacionComprador = $this->usuarioCompra->identificacion ?: '000000000';
@@ -337,12 +523,34 @@ class Checkout extends Component
             $this->telefonoComprador = $this->usuarioCompra->telefono_movil ?: '111111111';
         }
 
-        $this->compra->update([
+        $datosCompra = [
             'nombre_completo_comprador' => $this->nombreComprador,
             'identificacion_comprador' => $this->identificacionComprador,
             'email_comprador' => $this->EmailComprador,
             'telefono_comprador' => $this->telefonoComprador,
-        ]);
+        ];
+
+        if (auth()->guest() && $this->actividad->permiteCarritoSinSesion()) {
+            $datos = $this->validateOnly('tipoIdentificacionComprador');
+            $tipoIdentificacion = $datos['tipoIdentificacionComprador'] ?? null;
+            if (filled($tipoIdentificacion)) {
+                $datosCompra['tipo_identificacion_comprador_id'] = (int) $tipoIdentificacion;
+            }
+        }
+
+        $this->compra->update($datosCompra);
+    }
+
+    private function procesarPagoZonaPagos(TipoPago $tipoPago): void
+    {
+        abort_if($this->compra?->gestion_abonos, 404);
+        if (! $this->compra) {
+            $this->dispatch('mostrarMensaje', ['tipo' => 'error', 'titulo' => 'Error', 'mensaje' => 'No se encuentra una compra válida para procesar.']);
+
+            return;
+        }
+
+        $this->actualizarDatosComprador();
 
         // Separamos nombre y apellido para enviarlos por separado a ZonaPagos.
         // El servicio también hace esta separación como fallback, pero es mejor
@@ -492,11 +700,13 @@ class Checkout extends Component
      */
     public function consultarEstadoPagoAuto()
     {
+        abort_if($this->compra?->gestion_abonos, 404);
         if (! $this->pagoIdEsperando) {
             return;
         }
 
-        $pago = Pago::with(['estadoPago', 'compra.inscripciones', 'tipoPago'])->find($this->pagoIdEsperando);
+        $pago = $this->compra->pagos()->with(['estadoPago', 'compra.inscripciones', 'tipoPago'])
+            ->whereRelation('tipoPago', 'key_reservada', 'zona')->find($this->pagoIdEsperando);
 
         if (! $pago) {
             return;
@@ -537,6 +747,16 @@ class Checkout extends Component
 
     public function render()
     {
-        return view('livewire.carrito.checkout');
+        if ($this->compra->gestion_abonos) {
+            $this->autorizarCheckoutAbono();
+        }
+        $mostrarTipoIdentificacion = ! $this->compra->gestion_abonos && auth()->guest() && $this->actividad->permiteCarritoSinSesion();
+
+        return view('livewire.carrito.checkout', [
+            'tiposIdentificacion' => $mostrarTipoIdentificacion ? TipoIdentificacion::paraSelect()->get(['id', 'nombre']) : null,
+            'mediosPuntoPagoAbono' => $this->compra->gestion_abonos
+                ? $this->tiposPagoActividad->filter(fn (TipoPago $tipo): bool => $this->permiteAbonoEnPuntoDePago($tipo))->modelKeys()
+                : [],
+        ]);
     }
 }

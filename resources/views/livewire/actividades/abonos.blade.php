@@ -1,12 +1,18 @@
 <div>
 
-    <div class="row mb-5 mt-5">
-        <div class="me-auto ">
-            <button type="button" class="btn rounded-pill float-end btn-primary rounded-pill waves-effect waves-light"
-                data-bs-toggle="modal" data-bs-target="#modalNuevoAbono">
-                <i class="ti ti-plus"></i> Nuevo abono
-            </button>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 my-5">
+        <div>
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" id="mostrarConsultaComprasAbonos" type="checkbox" role="switch"
+                    wire:model.live="mostrarConsultaComprasAbonos" wire:loading.attr="disabled" wire:target="mostrarConsultaComprasAbonos">
+                <label class="form-check-label" for="mostrarConsultaComprasAbonos">Mostrar consulta de compras</label>
+            </div>
+            <span class="small text-body-secondary" wire:loading wire:target="mostrarConsultaComprasAbonos" role="status">Guardando...</span>
         </div>
+        <button type="button" class="btn rounded-pill btn-primary waves-effect waves-light"
+            data-bs-toggle="modal" data-bs-target="#modalNuevoAbono">
+            <i class="ti ti-plus"></i> Nuevo abono
+        </button>
     </div>
     <div id="container-categorias" class="row flex-row">
         {{-- =================================================================== --}}
@@ -19,25 +25,17 @@
                         <h4>{{ $categoria->nombre }}</h4>
                         @foreach ($categoria->monedas as $moneda)
                             <div class="mt-3">
-                                <p class="mb-1">
-                                    {{ $moneda->nombre == 'Pesos colombianos' ? 'Valor en Pesos' : 'Valor en Dolares' }}
-                                </p>
                                 <div class="d-flex justify-content-between">
                                     <span>Valor total {{ $moneda->nombre_corto }}</span>
                                     <b>${{ number_format($moneda->pivot->valor) }}</b>
                                 </div>
-                                {{-- VERSIÓN CORREGIDA Y OPTIMIZADA --}}
-                                @php
-                                    $datosAbono = $abonosExistentesPorCategoria[$categoria->id][$moneda->id] ?? [
-                                        'restante' => 0,
-                                    ];
-                                    $valorResultado = $datosAbono['restante'];
-                                @endphp
-                                <div
-                                    class="d-flex justify-content-between {{ $valorResultado <= 0 ? 'text-success' : 'text-danger' }}">
-                                    <span>Valor restante {{ $moneda->nombre_corto }}</span>
-                                    <b>${{ number_format($valorResultado) }}</b>
-                                </div>
+                                @if ($actividad->pagos_abonos_con_valores_cerrados)
+                                    @php $valorResultado = $abonosExistentesPorCategoria[$categoria->id][$moneda->id]['restante'] ?? 0; @endphp
+                                    <div class="d-flex justify-content-between {{ $valorResultado <= 0 ? 'text-success' : 'text-danger' }}">
+                                        <span>Por programar {{ $moneda->nombre_corto }}</span>
+                                        <b>${{ number_format($valorResultado) }}</b>
+                                    </div>
+                                @endif
                             </div>
                         @endforeach
                     </div>
@@ -55,7 +53,7 @@
             @php $contador = 1; @endphp
             @if (count($abonosActividad) > 0)
                 @foreach ($abonosActividad as $abono)
-                    <div class="card mb-4">
+                    <div class="card mb-4" wire:key="periodo-abono-{{ $abono->id }}">
                         <div class="card-header pb-0">
                             <h5 class="text-primary d-flex justify-content-between align-items-center">
                                 <b>Abono {{ $contador }}</b>
@@ -100,10 +98,12 @@
                                                     <b>{{ $abonoCategoria->categoria->nombre }}</b>
                                                 </span>
                                             </div>
-                                            <p style="border-bottom: 2px solid #e6e6e8 !important;" class="pb-1 ps-1">
-                                                <i class="ti ti-currency-dollar me-2"></i>
-                                                <span>${{ number_format($abonoCategoria->valor, 2) }} </span>
-                                            </p>
+                                            @if ($actividad->pagos_abonos_con_valores_cerrados)
+                                                <p style="border-bottom: 2px solid #e6e6e8 !important;" class="pb-1 ps-1">
+                                                    <i class="ti ti-currency-dollar me-2"></i>
+                                                    <span>${{ number_format($abonoCategoria->valor, 2) }}</span>
+                                                </p>
+                                            @endif
                                         </div>
                                     @endforeach
                                 @endforeach
@@ -156,6 +156,9 @@
                         </div>
 
                         <h5 class="ps-0 mb-2 mt-4 text-black">Por favor, especifica los valores por categoría</h5>
+                        @error('valoresMonedasNuevo')
+                            <div class="alert alert-danger" role="alert">{{ $message }}</div>
+                        @enderror
 
                         @if ($esGratuita == false)
                             @foreach ($categoriasActividad as $categoria)
@@ -172,9 +175,9 @@
                                                     placeholder="{{ $moneda->nombre_corto }}"
                                                     wire:model.live="valoresMonedasNuevo.{{ $categoria->id }}.{{ $moneda->id }}"
                                                     wire:key="valoresMonedasNuevo.{{ $categoria->id }}.{{ $moneda->id }}"
-                                                    class="form-control" min="0" step="0.01">
-                                                @error('valoresMonedasNuevo')
-                                                    <div class="alert alert-danger">{{ $message }}</div>
+                                                    class="form-control" min="0" step="1">
+                                                @error("valoresMonedasNuevo.{$categoria->id}.{$moneda->id}")
+                                                    <span class="text-danger">{{ $message }}</span>
                                                 @enderror
                                             </div>
                                         </div>
@@ -198,72 +201,88 @@
     {{-- =================================================================== --}}
     {{-- ======================= MODAL EDITAR ABONO ======================== --}}
     {{-- =================================================================== --}}
-    <div wire:ignore.self class="modal fade" id="modalEditarAbono" tabindex="-1" aria-hidden="true">
+    <div wire:ignore.self class="modal fade" id="modalEditarAbono" tabindex="-1" aria-labelledby="tituloEditarAbono"
+        aria-hidden="true">
         <div class="modal-dialog modal-lg modal-simple modal-edit-user">
             <div class="modal-content p-0">
                 <div class="modal-header border-bottom">
                     <div class="text-start">
-                        <h4 class="mb-2 tittle text-black fw-semibold"> Editar abono</h4>
+                        <h4 class="mb-2 tittle text-black fw-semibold" id="tituloEditarAbono">Editar abono</h4>
                     </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
-                <form wire:submit="actualizarAbono()">
+                <form wire:submit="actualizarAbono" novalidate>
                     @csrf
                     <div style="padding:5%" class="modal-body row">
                         <div class="ps-0 col-12 col-md-6">
-                            <label class="form-label" for="fechaInicioAbonoEditar">Fecha inicio de abono</label>
+                            <label class="form-label" for="fechaInicioAbonoEditar">Fecha de inicio</label>
                             <input required id="fechaInicioAbonoEditar" type="date"
-                                wire:model.live="fechaInicioAbonoEditar" class="form-control" />
+                                wire:model="fechaInicioAbonoEditar" min="{{ $fechaInicioPermitida }}" max="{{ $fechaFinPermitida }}"
+                                @class(['form-control', 'is-invalid' => $errors->has('fechaInicioAbonoEditar')])
+                                @error('fechaInicioAbonoEditar') aria-invalid="true" aria-describedby="errorFechaInicioAbonoEditar" @enderror />
                             @error('fechaInicioAbonoEditar')
-                                <span class="text-danger">{{ $message }}</span>
+                                <div class="invalid-feedback" id="errorFechaInicioAbonoEditar" role="alert">{{ $message }}</div>
                             @enderror
                         </div>
 
                         <div class="col-12 col-md-6">
-                            <label class="form-label" for="fechaFinAbonoEditar">Fecha fin de abono</label>
+                            <label class="form-label" for="fechaFinAbonoEditar">Fecha de fin</label>
                             <input required id="fechaFinAbonoEditar" type="date"
-                                wire:model.live="fechaFinAbonoEditar" min="{{ $fechaInicioAbonoEditar ?? '' }}"
-                                class="form-control" />
+                                wire:model="fechaFinAbonoEditar" min="{{ $fechaInicioPermitida }}" max="{{ $fechaFinPermitida }}"
+                                @class(['form-control', 'is-invalid' => $errors->has('fechaFinAbonoEditar')])
+                                @error('fechaFinAbonoEditar') aria-invalid="true" aria-describedby="errorFechaFinAbonoEditar" @enderror />
                             @error('fechaFinAbonoEditar')
-                                <span class="text-danger">{{ $message }}</span>
+                                <div class="invalid-feedback" id="errorFechaFinAbonoEditar" role="alert">{{ $message }}</div>
                             @enderror
                         </div>
 
-                        <h5 class="ps-0 mb-2 mt-4 text-black">Por favor, especifica los valores por categoría</h5>
+                        @if ($actividad->pagos_abonos_con_valores_cerrados)
+                            <h5 class="ps-0 mb-2 mt-4 text-black">Importes por categoría</h5>
+                            @if ($importesProtegidos)
+                                <p class="px-0 mb-2 text-body-secondary">Puedes cambiar las fechas. Los cobros en curso o aprobados bloquean la edición de los importes.</p>
+                            @endif
+                            @error('valoresMonedasEditar')
+                                <div class="alert alert-danger" role="alert">{{ $message }}</div>
+                            @enderror
 
-                        @if ($esGratuita == false)
                             @foreach ($categoriasActividad as $categoria)
+                                @continue(!isset($valoresMonedasEditar[$categoria->id]))
                                 <div class="row card-body mt-3">
                                     <label class="form-label fw-bolder">{{ $categoria->nombre }}</label>
                                     @foreach ($categoria->monedas as $moneda)
+                                        @continue(!array_key_exists($moneda->id, (array) $valoresMonedasEditar[$categoria->id]))
                                         <div class="col-lg-6 col-md-6 col-sm-12 mt-3 pe-0">
                                             <div class="mb-3">
                                                 <label class="form-label"
-                                                    for="valoresMonedasEditar.{{ $categoria->id }}.{{ $moneda->id }}">
-                                                    Valor en: <b>{{ $moneda->nombre }}</b>
+                                                    for="importe-abono-{{ $categoria->id }}-{{ $moneda->id }}">
+                                                    Importe en {{ $moneda->nombre }}
                                                 </label>
-                                                {{-- ESTE INPUT AHORA FUNCIONARÁ CORRECTAMENTE --}}
-                                                <input required type="number"
-                                                    placeholder="{{ $moneda->nombre_corto }}"
-                                                    wire:model.live="valoresMonedasEditar.{{ $categoria->id }}.{{ $moneda->id }}"
+                                                <input required type="number" id="importe-abono-{{ $categoria->id }}-{{ $moneda->id }}"
+                                                    wire:model="valoresMonedasEditar.{{ $categoria->id }}.{{ $moneda->id }}"
+                                                    @disabled($importesProtegidos)
                                                     wire:key="valoresMonedasEditar.{{ $categoria->id }}.{{ $moneda->id }}"
-                                                    class="form-control" min="0" step="0.01">
+                                                    class="form-control" min="1" step="1">
                                                 @error("valoresMonedasEditar.{$categoria->id}.{$moneda->id}")
-                                                    <div class="alert alert-danger">{{ $message }}</div>
+                                                    <span class="text-danger">{{ $message }}</span>
                                                 @enderror
                                             </div>
                                         </div>
                                     @endforeach
                                 </div>
                             @endforeach
+                        @else
+                            <p class="px-0 mt-4 mb-0 text-body-secondary">En los abonos abiertos, el importe se determina al pagar según el saldo y la fecha.</p>
                         @endif
                     </div>
                     <div class="modal-footer border-top">
                         <div class="col-12 mt-3 text-end">
-                            <button type="submit" class="btn rounded-pill btn-primary me-sm-3 me-1">Guardar
-                                Cambios</button>
-                            <button type="reset" class="btn rounded-pill btn-outline-secondary"
-                                data-bs-dismiss="modal" aria-label="Close">Cancelar</button>
+                            <button type="submit" class="btn rounded-pill btn-primary me-sm-3 me-1"
+                                wire:loading.attr="disabled" wire:target="actualizarAbono">
+                                <span wire:loading.remove wire:target="actualizarAbono">Guardar cambios</span>
+                                <span wire:loading wire:target="actualizarAbono">Guardando...</span>
+                            </button>
+                            <button type="button" class="btn rounded-pill btn-outline-secondary"
+                                data-bs-dismiss="modal">Cancelar</button>
                         </div>
                     </div>
                 </form>

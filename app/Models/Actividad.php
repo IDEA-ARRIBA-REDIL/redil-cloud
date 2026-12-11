@@ -21,6 +21,14 @@ class Actividad extends Model
 
     protected $guarded = [];
 
+    protected function casts(): array
+    {
+        return [
+            'mostrar_consulta_compras_abonos' => 'boolean',
+            'enviar_comprobante_completo' => 'boolean',
+        ];
+    }
+
     public function getPortadaUrlAttribute(): ?string
     {
         if ($this->portada && $this->portada !== 'default.png' && $this->portada !== 'banner-default.png') {
@@ -143,7 +151,7 @@ class Actividad extends Model
         }
 
         // Optimización N+1: Cargar todas las categorías con sus relaciones necesarias en una sola consulta
-        $categorias = $this->categorias()->with([
+        $categorias = $this->categoriasDeVenta()->with([
             'tipoUsuarios',
             'rangosEdad',
             'sedes',
@@ -645,7 +653,7 @@ class Actividad extends Model
         }
 
         // Pre-cargar relaciones de categorías
-        $categorias = $this->categorias()->with([
+        $categorias = $this->categoriasDeVenta()->with([
             'tipoUsuarios',
             'rangosEdad',
             'sedes',
@@ -959,6 +967,10 @@ class Actividad extends Model
         }
 
         return $this->categorias->filter(function ($categoria) use ($usuario) {
+            if ($categoria->solo_invitaciones_directas) {
+                return false;
+            }
+
             $resultado = $this->validarUsuarioEnCategoria($usuario, $categoria);
 
             return $resultado->estado === 'DISPONIBLE';
@@ -1108,6 +1120,11 @@ class Actividad extends Model
         return $this->hasMany(ActividadCategoria::class);
     }
 
+    public function categoriasDeVenta(): HasMany
+    {
+        return $this->categorias()->deVenta();
+    }
+
     public function asistencias(): HasMany
     {
         return $this->hasMany(ActividadAsistencia::class);
@@ -1158,6 +1175,18 @@ class Actividad extends Model
         }
 
         return $cumpleTodo;
+    }
+
+    public function permiteCarritoSinSesion(): bool
+    {
+        $tipo = $this->tipo;
+
+        return $tipo && ! $tipo->requiere_inicio_sesion && ! $tipo->tipo_escuelas;
+    }
+
+    public function muestraConsultaComprasAbonos(): bool
+    {
+        return ($this->mostrar_consulta_compras_abonos ?? true) && $this->permiteCarritoSinSesion();
     }
 
     /**

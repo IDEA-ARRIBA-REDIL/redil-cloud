@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ActualizarFormularioCompraAbonoRequest;
 use App\Mail\CompraConfirmacionMail;
 use App\Mail\InscripcionConfirmacionMail;
 use App\Models\Actividad;
@@ -16,15 +17,24 @@ use App\Models\Pago;
 use App\Models\RespuestaElementoFormulario;
 use App\Models\SedeDestinatario;
 use App\Models\User;
+use App\Services\AbonosActividadService;
+use App\Services\AccesoCompraAbonos;
+use App\Services\BepayActividadService;
+use App\Services\ComprobanteActividadService;
+use App\Services\FormularioAbonoService;
 use App\Services\ValidadorEscuelas;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Throwable;
 
 class CarritoController extends Controller
 {
@@ -34,18 +44,27 @@ class CarritoController extends Controller
         // Aplicar middleware auth a todos los métodos excepto listado, perfil y flujos públicos de carrito
         $this->middleware('auth')->except([
             'carrito',
+            'iniciarProcesoAbono',
+            'abonoCarrito',
             'formulario',
+            'actualizarFormularioAbono',
             'checkout',
             'guardarFormulario',
             'inscripcionFinalizada',
             'compraFinalizada',
             'descargarTicketPdf',
+            'descargarComprobanteActividad',
+            'descargarComprobanteAbono',
             'uploadArchivoFormulario',
         ]);
     }
 
     public function carrito(Actividad $actividad)
     {
+        if (app(AbonosActividadService::class)->aplica($actividad)) {
+            return $this->iniciarProcesoAbono($actividad);
+        }
+
         // --- INICIO DE LA CORRECCIÓN CLAVE ---
         $compra = null; // Por defecto, no hay compra. Se usa null en lugar de [].
 
@@ -53,6 +72,8 @@ class CarritoController extends Controller
         if (Auth::check()) {
             $compra = Compra::where('user_id', auth()->id())
                 ->where('actividad_id', $actividad->id)
+                ->where(fn ($compras) => $compras->where('estado', '!=', Compra::ANULADA)
+                    ->orWhereDoesntHave('pagos.tipoPago', fn ($tipos) => $tipos->where('key_reservada', BepayActividadService::METODO)))
                 ->first(); // first() devuelve el objeto o null, que es el tipo correcto.
         }
         // --- FIN DE LA CORRECCIÓN CLAVE ---
@@ -100,81 +121,52 @@ class CarritoController extends Controller
 
     public function iniciarProcesoAbono(Actividad $actividad)
     {
-        // Primero, asegurarnos de que el usuario está autenticado
-        if (! Auth::check()) {
-            return redirect()->route('login')->with('error', 'Debes iniciar sesión para continuar.');
+        abort_unless(app(AbonosActividadService::class)->aplica($actividad), 404);
+        if (Auth::guest() && ! $actividad->permiteCarritoSinSesion()) {
+            return redirect()->route('login');
         }
 
-        $usuario = auth()->user();
-
-        // Buscamos una compra existente para este usuario y esta actividad
-        $compraExistente = Compra::where('user_id', $usuario->id)
-            ->where('actividad_id', $actividad->id)
-            ->first();
-
-        if ($compraExistente) {
-            // Si ya existe una compra, redirigimos con el ID de la compra y primeraVez = 0
-            return redirect()->route('carrito.abonoCarrito', [
-                'compra' => $compraExistente->id,
-                'actividad' => $actividad->id,
-                'primeraVez' => 0,
-            ]);
-        } else {
-            // Si no existe, es la primera vez. Redirigimos con un ID de compra "0" como placeholder y primeraVez = 1
-            return redirect()->route('carrito.abonoCarrito', [
-                'compra' => 0, // Usamos 0 como indicador de que no hay compra
-                'actividad' => $actividad->id,
-                'primeraVez' => 1,
-            ]);
-        }
+        return redirect()->route('carrito.abonoCarrito', [
+            'compra' => 0, 'actividad' => $actividad, 'primeraVez' => 1,
+        ]);
     }
 
     public function abonoCarrito($compra_id, Actividad $actividad, $primeraVez)
     {
-        $usuario = Auth::user(); // Obtenemos el usuario autenticado
-        $compra = null;
-
-        if ($primeraVez == '0') {
-            // Si no es la primera vez, buscamos la compra por su ID.
-            // Nos aseguramos de que pertenezca al usuario actual para mayor seguridad.
-            $compra = Compra::where('id', $compra_id)
-                ->where('user_id', $usuario->id)
-                ->first();
-
-            // Si por alguna razón no se encuentra la compra, es un error.
-            if (! $compra) {
-                abort(404, 'Compra no encontrada.');
-            }
+        abort_unless(app(AbonosActividadService::class)->aplica($actividad), 404);
+        $compra = (int) $compra_id > 0
+            ? Compra::query()->where('actividad_id', (string) $actividad->id)->where('gestion_abonos', true)->findOrFail($compra_id)
+            : null;
+        if ($compra) {
+            abort_unless(app(AccesoCompraAbonos::class)->permite($compra), 403);
+        } elseif (Auth::guest() && ! $actividad->permiteCarritoSinSesion()) {
+            return redirect()->route('login');
         }
 
-        $configuracion = Configuracion::find(1);
-        $rolActivo = $usuario?->roles()->wherePivot('activo', true)->first() ?? $usuario?->roles()->first();
-
-        if (count($actividad->elementos) > 0) {
-            $contador = 1;
-            $totalSecciones = 4;
-        } else {
-            $contador = 1;
-            $totalSecciones = 3;
-        }
-
-        return view(
-            'contenido.paginas.carrito.abono-carrito',
-            [
-                'actividad' => $actividad,
-                'configuracion' => $configuracion,
-                'rolActivo' => $rolActivo,
-                'usuario' => $usuario,
-                'compra' => $compra, // Será el objeto Compra o null, correctamente
-                'totalSecciones' => $totalSecciones,
-                'contador' => $contador,
-                'primeraVez' => $primeraVez,
-            ]
-        );
+        return view('contenido.paginas.carrito.abono-carrito', compact('actividad', 'compra'));
     }
 
-    public function formulario(Compra $compra, Actividad $actividad)
+    public function formulario(Compra $compra, Actividad $actividad, FormularioAbonoService $formulario): View|Response
     {
+        if ($compra->gestion_abonos) {
+            abort_unless($formulario->permiteEditarCompra($compra, $actividad), 403);
+
+            $inscripcion = $compra->inscripciones()->oldest('id')->firstOrFail();
+            $elementos = $formulario->elementosParaVista($actividad);
+            $camposFormulario = $actividad->camposAdicionales;
+            abort_if($camposFormulario->isEmpty() && $elementos->every(fn ($elemento) => $elemento->tipoElemento->clase === 'encabezado'), 404);
+
+            return response()->view('contenido.paginas.actividades.formulario-traslado-abono', [
+                'actividad' => $actividad, 'inscripcion' => $inscripcion, 'elementos' => $elementos,
+                'guardadas' => $inscripcion->respuestasParaInforme(), 'camposFormulario' => $camposFormulario,
+                'adicionalesGuardados' => $camposFormulario->isNotEmpty() ? $formulario->adicionalesParaEdicion($inscripcion) : [],
+                'accion' => route('carrito.actualizarFormularioAbono', compact('compra', 'actividad')),
+                'volver' => route('carrito.abonoCarrito', ['compra' => $compra, 'actividad' => $actividad, 'primeraVez' => 0]),
+            ])->header('Cache-Control', 'private, no-store');
+        }
+
+        abort_if($compra->esDeInvitacionDirecta(), 404);
+
         $configuracion = Configuracion::find(1);
         $usuario = '';
         $html = '';
@@ -249,8 +241,47 @@ class CarritoController extends Controller
         );
     }
 
+    public function actualizarFormularioAbono(ActualizarFormularioCompraAbonoRequest $request, Compra $compra, Actividad $actividad, FormularioAbonoService $formulario): RedirectResponse
+    {
+        $archivos = [];
+        try {
+            $guardado = $compra->getConnection()->transaction(function () use ($request, $compra, $actividad, $formulario, &$archivos): bool {
+                $compra = Compra::query()->lockForUpdate()->findOrFail($compra->id);
+                $actividad = $actividad->fresh();
+                abort_unless($actividad && $formulario->permiteEditarCompra($compra, $actividad), 403);
+
+                $inscripcion = $compra->inscripciones()->oldest('id')->lockForUpdate()->firstOrFail();
+                if ((int) $inscripcion->id !== (int) $request->validated('inscripcion_id')
+                    || (int) $inscripcion->abono_version_traslado !== (int) $request->validated('version')) {
+                    return false;
+                }
+
+                $elementos = $formulario->elementos($actividad);
+                abort_if($elementos->isEmpty() && $actividad->camposAdicionales->isEmpty(), 404);
+                $formulario->guardar($inscripcion, $elementos, $request->validated('respuestas', []), $archivos);
+                $formulario->guardarAdicionales($actividad, $inscripcion, $request->validated('camposAdicionales', []));
+
+                return true;
+            });
+        } catch (Throwable $exception) {
+            $formulario->limpiarArchivos($archivos);
+            throw $exception;
+        }
+
+        if (! $guardado) {
+            return to_route('carrito.formulario', compact('compra', 'actividad'))
+                ->withErrors(['formulario' => 'La inscripción cambió. Revisa las respuestas antes de guardar.']);
+        }
+
+        return to_route('carrito.abonoCarrito', ['compra' => $compra, 'actividad' => $actividad, 'primeraVez' => 0])
+            ->with('abono_aviso', 'Formulario actualizado.');
+    }
+
     public function guardarFormulario(Request $request, Compra $compra)
     {
+        abort_if($compra->gestion_abonos, 404);
+        abort_if($compra->esDeInvitacionDirecta(), 404);
+
         // --- 1. CONFIGURACIÓN INICIAL ---
         $configuracion = Configuracion::find(1);
         $usuario = Auth::user();
@@ -444,6 +475,8 @@ class CarritoController extends Controller
 
     public function eliminarRespuesta(Compra $compra, RespuestaElementoFormulario $respuesta)
     {
+        abort_if($compra->gestion_abonos || $compra->esDeInvitacionDirecta(), 404);
+
         // Medida de seguridad: Asegurarnos de que la respuesta que se intenta borrar
         // realmente pertenece a la compra que se está editando.
         if ($respuesta->compra_id !== $compra->id) {
@@ -514,6 +547,21 @@ class CarritoController extends Controller
 
     public function checkout(Compra $compra, Actividad $actividad)
     {
+        if ($compra->gestion_abonos) {
+            $acceso = app(AccesoCompraAbonos::class);
+            abort_unless((int) $compra->actividad_id === (int) $actividad->id && $acceso->permite($compra), 403);
+            $borrador = $acceso->borrador($compra);
+            if (! $borrador || data_get($borrador->gateway_response, 'abono_inicio_fallido')
+                || ! app(AbonosActividadService::class)->venceBorrador($borrador)->isFuture()) {
+                return redirect()->route('carrito.abonoCarrito', ['compra' => $compra, 'actividad' => $actividad, 'primeraVez' => 0]);
+            }
+        }
+        if ($compra->pagos()->whereRelation('tipoPago', 'key_reservada', BepayActividadService::METODO)->exists()) {
+            abort_unless((int) $compra->actividad_id === (int) $actividad->id && app(BepayActividadService::class)->permiteAcceso($compra), 403);
+        }
+
+        abort_if($compra->esDeInvitacionDirecta(), 404);
+
         $configuracion = Configuracion::find(1);
         $html = '';
         $rolActivo = '';
@@ -553,6 +601,18 @@ class CarritoController extends Controller
 
     public function compraFinalizada(Pago $pago)
     {
+        if ($pago->compra?->gestion_abonos) {
+            abort_unless(app(AccesoCompraAbonos::class)->permite($pago->compra), 403);
+
+            return redirect()->route('carrito.abonoCarrito', ['compra' => $pago->compra, 'actividad' => $pago->compra->actividad_id, 'primeraVez' => 0]);
+        }
+
+        $esBepay = $pago->tipoPago?->key_reservada === BepayActividadService::METODO;
+        if ($esBepay) {
+            abort_unless($pago->compra && app(BepayActividadService::class)->permiteAcceso($pago->compra), 403);
+            abort_unless($pago->estadoPago?->estado_final_inscripcion && (int) $pago->compra->estado === Compra::PAGADA, 404);
+        }
+
         // Carga anticipada de relaciones (sin cambios)
         $iglesia = Iglesia::find(1);
         $configuracion = Configuracion::find(1);
@@ -590,7 +650,7 @@ class CarritoController extends Controller
         $correoYaEnviado = (bool) ($pago->gateway_response['correo_confirmacion_enviado'] ?? false);
 
         // Solo enviamos el correo de confirmación cuando el pago está efectivamente aprobado y una única vez
-        if ($emailDestinatario && $pago->estadoPago?->estado_final_inscripcion && ! $correoYaEnviado) {
+        if (! $esBepay && $emailDestinatario && $pago->estadoPago?->estado_final_inscripcion && ! $correoYaEnviado) {
             try {
                 $compra = $pago->compra;
                 $actividad = $pago->compra->actividad;
@@ -712,6 +772,14 @@ class CarritoController extends Controller
 
     public function inscripcionFinalizada(Inscripcion $inscripcion, Actividad $actividad)
     {
+        abort_if($inscripcion->es_invitacion_directa, 404);
+        if ($inscripcion->compra?->gestion_abonos) {
+            abort_unless((int) $inscripcion->compra->actividad_id === (int) $actividad->id, 404);
+            abort_unless(app(AccesoCompraAbonos::class)->permite($inscripcion->compra), 403);
+
+            return redirect()->route('carrito.abonoCarrito', ['compra' => $inscripcion->compra, 'actividad' => $actividad, 'primeraVez' => 0]);
+        }
+
         // Cargas iniciales (sin cambios)
         $iglesia = Iglesia::find(1);
         $configuracion = Configuracion::find(1);
@@ -818,6 +886,18 @@ class CarritoController extends Controller
      */
     public function descargarTicketPdf(Inscripcion $inscripcion)
     {
+        abort_if($inscripcion->es_invitacion_directa, 404);
+        $compra = $inscripcion->compra;
+        if ($compra?->gestion_abonos) {
+            abort_unless(app(AccesoCompraAbonos::class)->permite($compra)
+                || (auth()->check() && (int) $inscripcion->user_id === (int) auth()->id()), 403);
+            abort_unless(app(AbonosActividadService::class)->habilitaAsistencia($inscripcion), 403, 'El ticket se habilita al liquidar el saldo y confirmar el cupo.');
+        } elseif ($compra?->pagos()->whereRelation('tipoPago', 'key_reservada', BepayActividadService::METODO)->exists()) {
+            abort_unless(app(BepayActividadService::class)->permiteAcceso($compra)
+                || (auth()->check() && (int) $inscripcion->user_id === (int) auth()->id()), 403);
+            abort_unless((int) $compra->estado === Compra::PAGADA, 403);
+        }
+
         try {
             // 1. Cargar las relaciones necesarias (buena práctica)
             $inscripcion->load('user', 'compra', 'categoriaActividad.actividad');
@@ -866,8 +946,43 @@ class CarritoController extends Controller
         }
     }
 
+    public function descargarComprobanteActividad(Inscripcion $inscripcion, ComprobanteActividadService $comprobante, ?Pago $pago = null): Response
+    {
+        $compra = $inscripcion->compra;
+        $comprador = auth()->id();
+        $tieneAcceso = ($comprador !== null && in_array((int) $comprador, [(int) $compra?->user_id, (int) $inscripcion->user_id], true))
+            || ($compra?->gestion_abonos && app(AccesoCompraAbonos::class)->permite($compra));
+
+        abort_unless($tieneAcceso, 403);
+        abort_unless($comprobante->habilitado($inscripcion), 404);
+        abort_unless($comprobante->puedeEmitir($inscripcion, $pago), 403);
+
+        return $comprobante->generar($inscripcion, $pago)->download($comprobante->nombreArchivo($inscripcion, $pago))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function descargarComprobanteAbono(Pago $pago): Response
+    {
+        $compra = $pago->compra;
+        abort_unless($compra?->gestion_abonos && (app(AccesoCompraAbonos::class)->permite($compra)
+            || (auth()->check() && auth()->user()->cajasAsignadas()->whereKey($pago->registro_caja_id)->exists())), 403);
+        abort_unless(app(\App\Services\EstadoFinancieroService::class)->pagosAprobados($compra)->whereKey($pago->id)->exists(), 403);
+
+        return PDF::loadView('contenido.paginas.actividades.compra-ticket', [
+            'compra' => $compra, 'pago' => $pago, 'actividad' => $compra->actividad,
+            'inscripcion' => $compra->inscripciones()->first(), 'matricula' => null,
+        ])->download('Comprobante-Abono-'.$pago->id.'.pdf');
+    }
+
     public function descargarComprobantePago(Request $request, Pago $pago)
     {
+        if ($pago->compra?->gestion_abonos) {
+            return $this->descargarComprobanteAbono($pago);
+        }
+        if ($pago->tipoPago?->key_reservada === BepayActividadService::METODO) {
+            abort_unless($pago->compra && app(BepayActividadService::class)->permiteAcceso($pago->compra), 403);
+            abort_unless($pago->estadoPago?->estado_final_inscripcion, 403);
+        }
         try {
             // Cargar relaciones del pago (excepto matrícula, que cargaremos manualmente para evitar error de tipos SQL)
             $pago->load([

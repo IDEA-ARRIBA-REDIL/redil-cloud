@@ -1,480 +1,252 @@
-<div style="margin: 2% 2%;" class="row align-items-center">
-    <div class="p-4 col-lg-12 col-md-10 col-sm-12">
+<div class="row align-items-center mx-0 px-2 px-md-4 py-3">
+    <div class="col-12 @if ($compraActual) card p-3 p-md-5 shadow border-top-0 border-1 @endif">
+        @if (session('abono_aviso'))
+            <div class="alert alert-info" role="status">{{ session('abono_aviso') }}</div>
+        @endif
+        @if ($errors->any())
+            <div class="alert alert-danger" role="alert">
+                @foreach ($errors->all() as $mensaje)
+                    <div>{{ $mensaje }}</div>
+                @endforeach
+            </div>
+        @endif
 
-        <div style="margin-bottom: 120px;" class="row">
-            @if($pasoActual == 1)
-            <div class="col-12" wire:key="step-1">
-                <h3 class="fw-semibold p-0">Selecciona tus items</h3>
-
-                <!-- Listado del carrito -->
-                <div class="card py-2 px-5 shadow border-top-0 border-1 mb-5 col-xl-12 col-lg-12 col-md-12 col-sm-12">
-                    <!-- Lista de categorías para compra -->
-                    <ul class="list-group mb-4">
-
-                        @if ($categoriasCompraPermitidas->count() > 0)
-                            <li class="list-group-item border-none px-6 py-3">
-
-                                {{-- Si es la primera vez, el usuario debe elegir una categoría --}}
-                                @if ($primeraVez)
-                                    <div class="row">
-                                        <div class="col-md-6 col-12">
-                                            <div class="form-group">
-                                                <label class="form-label">Elija su categoría para abonar</label>
-                                                <select @if ($categoriaAbonoSeleccionada) disabled @endif
-                                                    wire:model="categoriaAbonoSeleccionada"
-                                                    wire:change="actualizarCategoriaAbonoSeleccionada" class="form-select">
-                                                    <option value="">Selecciona una categoría</option>
-                                                    @foreach ($categoriasCompraPermitidas as $categoria)
-                                                        <option value="{{ $categoria->id }}">{{ $categoria->nombre }}
-                                                        </option>
-                                                    @endforeach
-                                                </select>
-                                            </div>
-                                        </div>
-                                    </div>
-                                @else
-                                    {{-- Si ya existe una compra, se muestra la categoría "bloqueada" --}}
-                                    <div class="mb-3">
-                                        <label class="form-label">Categoría seleccionada:</label>
-                                        <h4 class="fw-bold text-primary">
-                                            @if ($categoriaAbonoSeleccionada)
-                                                {{ $categoriasCompraPermitidas->firstWhere('id', $categoriaAbonoSeleccionada)?->nombre ?? 'No encontrada' }}
-                                            @endif
-                                        </h4>
-                                    </div>
-                                @endif
-
-                                @if ($categoriaAbonoSeleccionada)
-                                    <div id="container-abonos" class="gap-4 mt-4">
-                                        <label class="form-label">Realizar Siguiente Abono</label>
-                                        <div class="form-group d-flex mb-10">
-                                            {{-- Si el abono actual ya está en el carrito temporal, mostramos la opción de quitarlo --}}
-                                            @if (isset($carrito[$categoriaAbonoSeleccionada]))
-                                                <div class="d-flex align-items-center">
-                                                    <span class="me-3 fs-5">Abono agregado: <b
-                                                            class="text-black">{{ Number::currency($carrito[$categoriaAbonoSeleccionada]['precio']) }}</b></span>
-                                                    <button
-                                                        wire:click="eliminarDelCarritoAbono({{ $categoriaAbonoSeleccionada }})"
-                                                        class="btn btn-outline-danger fw-semibold">
-                                                        <i class="ti ti-shopping-cart-x"></i> Quitar Abono del Carrito
-                                                    </button>
-                                                </div>
-                                            @else
-                                                {{-- Si no está en el carrito, mostramos el input para agregarlo --}}
-                                                <input style="width:150px" wire:model.lazy="valorAbono" type="number"
-                                                    class="form-control" placeholder="Valor"
-                                                    @if($actividad->pagos_abonos_con_valores_cerrados) disabled @endif />
-
-                                                <button
-                                                    wire:click="{{ $primeraVez ? 'agregarAlCarritoAbono' : 'agregarAlCarritoAbonoRetorno' }}({{ $categoriaAbonoSeleccionada }})"
-                                                    class="btn ms-3 btn-label-secondary fw-semibold btn-outline-secondary  btn-next">
-                                                    <i class="ti ti-shopping-cart-plus"></i> Agregar Abono
-                                                </button>
-                                            @endif
-                                        </div>
-
-                                        @if ($mensajeAbono)
-                                            <div class="cuadroInfoGeneral d-flex align-items-center p-3 mt-3 mb-3">
-                                                <i style="font-size: xx-large;" class="me-3 ti ti-info-circle"></i>
-                                                <div>{!! $mensajeAbono !!}</div>
-                                            </div>
-                                        @endif
-                                    </div>
-                                @endif
-                            </li>
-                        @else
-                        @endif
-
-                        {{-- Botón de Actualizar Compra --}}
-                        @if (isset($compraActual->id) && $actualizar)
-                            <li style="list-style:none; text-align: right;">
-                                <button style="width:220px"
-                                    wire:click="actualizarCompra({{ $compraActual->id }}, {{ $pagoActual?->id }})"
-                                    class="btn ms-3 btn-label-secondary fw-semibold btn-outline-secondary px-7 py-4 btn-next">
-                                    Actualizar Compra
-                                </button>
-                            </li>
-                        @endif
-                    </ul>
+        @if ($compraActual)
+            <h2 class="h5">Compra #{{ $compraActual->id }} · {{ $inscripcion?->nombreParticipante() }}</h2>
+            <div class="row gy-2 my-3">
+                <div class="col-sm">Total de la compra <strong class="d-block">{{ Number::currency($compraActual->valor, $compraActual->moneda->nombre_corto) }}</strong></div>
+                <div class="col-sm">Pagos aprobados <strong class="d-block">{{ Number::currency($limites['aprobado'] ?? 0, $compraActual->moneda->nombre_corto) }}</strong></div>
+                <div class="col-sm">Saldo pendiente <strong class="d-block">{{ Number::currency($limites['saldo'] ?? 0, $compraActual->moneda->nombre_corto) }}</strong></div>
+            </div>
+            @php
+                $tipoIdentificacion = $compraActual->user?->tipoIdentificacion ?? $compraActual->tipoIdentificacionComprador;
+                $datosComprador = [
+                    'Nombre completo' => trim($compraActual->nombre_completo_comprador ?? '') ?: trim($compraActual->user?->nombre(4) ?? ''),
+                    'Identificación' => trim(($tipoIdentificacion?->nombre ?? '') . ' ' . $compraActual->identificacionComprador()),
+                    'Teléfono' => $compraActual->telefonoComprador(),
+                    'Correo electrónico' => $compraActual->email_comprador ?: $compraActual->user?->email,
+                ];
+            @endphp
+            <section class="card border mb-3" aria-labelledby="abono-datos-comprador">
+                <div class="card-body p-3">
+                    <h3 class="h6 fw-bold" id="abono-datos-comprador">Datos del comprador</h3>
+                    <dl class="row g-3 mb-0">
+                        @foreach ($datosComprador as $etiqueta => $valor)
+                            <div class="col-12 col-lg-6">
+                                <dt class="small fw-normal text-body-secondary">{{ $etiqueta }}</dt>
+                                <dd class="mb-0 text-break">{{ filled($valor) ? $valor : 'Sin dato' }}</dd>
+                            </div>
+                        @endforeach
+                    </dl>
                 </div>
-
-                <!-- Sección de monedas y destinatarios -->
-                <div class="row">
-                    @if (count($actividad->monedas) > 0)
-                        <div id="container-moneda" class="p-2 col-lg-6 col-sm-12 mb-3">
-                            <div class="form-group">
-                                <h6 class="text-dark fw-normal">Elija su moneda de pago</h6>
-                                <select @if ($categoriaAbonoSeleccionada) disabled @endif
-                                    @if (count($carrito) > 0 || $abonosFinalizados) disabled @endif wire:model.live="monedaSeleccionada"
-                                    id="monedaSeleccionada" name="monedaSeleccionada" class="form-select">
-                                    @foreach ($actividad->monedas as $moneda)
-                                        <option value="{{ $moneda->id }}">{{ $moneda->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        </div>
-                    @endif
-
-                    @if ($actividad->destinatarios()->count() > 0)
-                        <div id="container-destinatario" class="p-2 col-lg-6 col-sm-12 mb-3">
-                            <div class="form-group">
-                                <h6 class="text-dark fw-normal">Elija un destinatario</h6>
-                                <select @if (count($carrito) > 0) disabled @endif required
-                                    wire:model.live="destinatario" id="destinatario" name="destinatario"
-                                    class="form-select">
-                                    <option value="0">Seleccione un destinatario</option>
-                                    @foreach ($actividad->destinatarios as $destinatario)
-                                        <option value="{{ $destinatario->id }}">{{ $destinatario->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        </div>
-                    @endif
-
-                    <!-- Selector de relaciones familiares -->
-                    @if (count($relacionesFamiliares) > 0)
-                        <div id="container-menor" class="p-2 col-lg-6 col-sm-12 mb-3">
-                            <div class="form-group">
-                                <h6 class="text-dark fw-normal">Elija a nombre de quien será la inscripción</h6>
-                                <select @if ($categoriaAbonoSeleccionada) disabled @endif
-                                    @if (count($carrito) > 0 || $abonosFinalizados) disabled @endif wire:ignore
-                                    wire:model="parienteSeleccionado" class="form-select">
-                                    <option value="{{ $usuario->id }}">{{ $usuario->primer_nombre }}
-                                        {{ $usuario->segundo_nombre }} {{ $usuario->primer_apellido }}</option>
-                                    @foreach ($relacionesFamiliares as $pariente)
-                                        <option value="{{ $pariente->id }}">{{ $pariente->primer_nombre }}
-                                            {{ $usuario->segundo_nombre }} {{ $usuario->primer_apellido }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                        </div>
-                    @endif
+            </section>
+            @if ($puedeActualizarFormulario)
+                <div class="mb-3">
+                    <a class="btn btn-outline-primary" href="{{ route('carrito.formulario', ['compra' => $compraActual, 'actividad' => $actividad]) }}">
+                        Actualizar formulario
+                    </a>
                 </div>
+            @endif
+            <div class="mb-3">
+                @include('contenido.paginas.actividades.abonos-historial-pagos', [
+                    'pagos' => $historialPagos, 'pagosAprobados' => $aprobados, 'moneda' => $compraActual->moneda->nombre_corto,
+                ])
+            </div>
+            @if (($limites['verificacion'] ?? 0) > 0)
+                <div class="alert alert-warning" role="status">
+                    Hay {{ Number::currency($limites['verificacion'], $compraActual->moneda->nombre_corto) }} en intentos pendientes.
+                    Disponible para otro abono {{ Number::currency($limites['disponible'], $compraActual->moneda->nombre_corto) }}.
+                    @if ($limites['final']) Verifica el intento para poder liquidar todo el saldo. @endif
+                    <div class="mt-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" wire:click="verificarPagos" wire:loading.attr="disabled">Verificar pagos</button>
+                        @foreach ($enPasarela->where('tipoPago.key_reservada', '!=', \App\Services\BepayActividadService::METODO)->whereNotNull('payment_url') as $pago)
+                            <a href="{{ $pago->payment_url }}" class="btn btn-sm btn-outline-primary">Continuar en la pasarela</a>
+                        @endforeach
+                        @foreach ($intentosBepay->whereNull('revision') as $intento)
+                            @if ($intento->pago->payment_url)
+                                <a href="{{ $intento->pago->payment_url }}" class="btn btn-sm btn-outline-primary">Continuar en BePay</a>
+                            @endif
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+            @if ($compraActual->estado === \App\Models\Compra::PAGADA && $inscripcion)
+                <a href="{{ route('inscripcion.ticket', $inscripcion) }}" class="btn btn-primary">Descargar ticket</a>
+            @elseif (!$inscripcion)
+                <div class="alert alert-secondary">La inscripción de esta compra fue cancelada.</div>
+            @elseif (($limites['saldo'] ?? 0) <= 0)
+                <div class="alert alert-warning">El pago está completo. El cupo está pendiente de revisión por el personal de la actividad.</div>
+            @endif
+        @endif
 
-                <!-- Lista de campos adicionales -->
-                @if (count($camposAdicionalesActividad) > 0)
-                    {!! $camposAdicionalesHtml !!}
-                @endif
-
-                <!-- Resumen del carrito -->
-                <div class="card p-5 border-top-0 border-1 shadow col-xl-12 mt-5 col-lg-8 col-md-12 col-sm-12">
-                    <div class="rounded mb-4">
-                        <div class="card-header p-0">
-                            <h5 class="fw-semibold">Detalles de la compra</h5>
-                            <h6>Actividad: {{ $actividad->nombre }}</h6>
-                        </div>
-                        <h6>Items en tu carrito ({{ count($carrito) }})</h6>
-                        <div class="table-responsive">
-                            <table class="table table-borderless">
-                                <tbody>
-                                    @forelse ($carrito as $item)
-                                        <tr>
-                                            <td class="fw-normal">{{ $item['nombre'] }}</td>
-                                            <td class="text-end">
-                                                {{ $item['cantidad'] }} x
-                                                @if ($item['precio'] > 0)
-                                                    {{ Number::currency($item['precio']) }}
-                                                    {{ $monedaActual->nombre_corto }}
-                                                @else
-                                                    <span class="success">Gratis</span>
-                                                @endif
-                                            </td>
-                                        </tr>
-                                    @empty
-                                        <tr>
-                                            <td colspan="2">El carrito está vacío</td>
-                                        </tr>
-                                    @endforelse
-
-                                    <tr style="border-top:solid 2px #242424">
-                                        <td class="text-heading">Total</td>
-                                        @if (count($carrito) > 0)
-                                            <td class="fw-medium text-end text-heading mb-0">
-                                                @if ($total > 0)
-                                                    {{ Number::currency($total) }} {{ $monedaActual->nombre_corto }}
-                                                @else
-                                                    <span class="success fw-semibold">Gratis</span>
-                                                @endif
-                                            </td>
-                                        @endif
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
+        @if (!$compraActual && !$mostrandoFormulario && $candidatos->count() > 1)
+            <div class="card p-3 p-md-4 shadow border-top-0 border-1 mb-4">
+                <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                        <label class="form-label fw-semibold" for="abono-inscrito">Participante</label>
+                        <select id="abono-inscrito" class="form-select" wire:model.change="inscritoId">
+                            @foreach ($candidatos as $candidato)
+                                <option value="{{ $candidato->id }}">{{ $candidato->nombre(4) }}</option>
+                            @endforeach
+                        </select>
                     </div>
                 </div>
             </div>
-            @elseif($pasoActual == 2)
-            {{-- ==========================================
-                 PASO 2: FORMULARIO DINÁMICO
-                 ========================================== --}}
-            <div class="col-12" wire:key="step-2">
-                <h3 class="fw-semibold mb-3">Información Adicional</h3>
-                <p class="text-muted mb-4 italic">Por favor, completa los campos marcados como requeridos para finalizar tu inscripción.</p>
+        @endif
 
-                @foreach ($elementosFormulario as $elemento)
-                    @php
-                        $clase = $elemento->tipoElemento->getRawOriginal('clase') ?? $elemento->tipoElemento->clase;
-                        $errorClass = $errors->has('respuestas.'.$elemento->id) ? 'is-invalid' : '';
-                    @endphp
-
-                    @if ($elemento->tipo_elemento_id == 1)
-                        {{-- ENCABEZADO DE SECCIÓN --}}
-                        <div class="col-12 my-4 border-bottom pb-2">
-                            <h4 class="fw-bold mb-1">{{ $elemento->titulo }}</h4>
-                            <p class="text-muted small mb-0">{{ $elemento->descripcion }}</p>
+        @if ($compraExistente)
+            <div wire:loading.remove wire:target="inscritoId">
+                <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2 mb-0">
+                    <span>Compra #{{ $compraExistente->id }} registrada para este participante.</span>
+                    <a class="btn btn-sm btn-primary"
+                        href="{{ route('carrito.abonoCarrito', ['compra' => $compraExistente, 'actividad' => $actividad, 'primeraVez' => 0]) }}">
+                        Continuar con la compra
+                    </a>
+                </div>
+            </div>
+        @elseif ($borrador)
+            <div class="mt-3">
+                <p>Abono a pagar <strong>{{ Number::currency($borrador->valor, $compraActual->moneda->nombre_corto) }}</strong></p>
+                @if ($borradorVencido || data_get($borrador->gateway_response, 'abono_inicio_fallido'))
+                    <div class="alert alert-warning">
+                        @if ($borradorVencido)
+                            Este intento venció. Actualiza el estado para preparar otro abono.
+                        @else
+                            El intento no se inició. Podrás reintentarlo a las {{ app(\App\Services\AbonosActividadService::class)->venceBorrador($borrador)->format('H:i') }}.
+                        @endif
+                    </div>
+                    <button type="button" class="btn btn-outline-primary" wire:click="verificarPagos" wire:loading.attr="disabled">Actualizar estado</button>
+                @else
+                    <a class="btn btn-primary" href="{{ route('carrito.checkout', ['compra' => $compraActual, 'actividad' => $actividad]) }}">Ir al checkout</a>
+                    <button type="button" class="btn btn-outline-secondary" wire:click="quitarBorrador" wire:loading.attr="disabled">Cambiar importe</button>
+                @endif
+            </div>
+        @elseif (!$compraActual || ($limites && $limites['abierto'] && $limites['disponible'] > 0 && (!$limites['final'] || $limites['verificacion'] <= 0)))
+            @if (!$compraActual && $mostrandoFormulario && $tieneFormulario)
+                <form wire:submit="prepararAbono" wire:key="abono-formulario">
+                    <h2 class="h4 fw-semibold mb-3" tabindex="-1" x-init="$el.focus()">Formulario de la actividad</h2>
+                    <div class="card p-3 p-md-5 shadow border-top-0 border-1 mb-4">
+                        <div class="row g-4">
+                            @include('contenido.paginas.actividades.abonos-campos-formulario', ['wire' => true, 'claseCampo' => 'col-12 col-lg-6'])
                         </div>
-                    @else
-                        {{-- CAMPOS DE PREGUNTA --}}
-                        <div class="card shadow-sm border p-4 mb-4 rounded-3 bg-light bg-opacity-10">
-                            <label class="form-label fw-bold fs-6">
-                                {{ $elemento->titulo }}
-                                @if($elemento->required) <span class="text-danger">*</span> @endif
-                            </label>
-                            @if($elemento->descripcion)
-                                <p class="small text-muted mb-2">{{ $elemento->descripcion }}</p>
+                    </div>
+                    <div class="d-flex flex-wrap justify-content-between gap-2">
+                        <button type="button" class="btn btn-outline-secondary rounded-pill" wire:click="volverAlCarrito" wire:loading.attr="disabled">
+                            <i class="ti ti-arrow-left me-1" aria-hidden="true"></i> Volver al carrito
+                        </button>
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold" wire:loading.attr="disabled">
+                            Preparar abono <i class="ti ti-arrow-right ms-1" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </form>
+            @else
+                <form wire:submit="{{ !$compraActual && $tieneFormulario ? 'continuarAlFormulario' : 'prepararAbono' }}" wire:key="abono-seleccion" x-data>
+                    @if (!$compraActual)
+                        <h2 class="h4 fw-semibold mb-3">Selecciona tu categoría</h2>
+                        <div class="card p-3 p-md-5 shadow border-top-0 border-1 mb-4">
+                            <ul class="list-group list-group-flush mb-0" aria-label="Categorías disponibles">
+                                @forelse ($categorias as $opcion)
+                                    @php($seleccionada = $opcion->id === $categoria?->id)
+                                    <li @class(['list-group-item px-2 px-md-3 py-3', 'bg-label-primary rounded' => $seleccionada])
+                                        wire:key="abono-categoria-{{ $opcion->id }}">
+                                        <label @class(['d-flex flex-wrap align-items-center gap-3 mb-0', 'text-white' => $seleccionada, 'text-heading' => ! $seleccionada])
+                                            for="abono-categoria-{{ $opcion->id }}">
+                                            <input id="abono-categoria-{{ $opcion->id }}" type="radio" name="categoria-abono" class="form-check-input mt-0"
+                                                wire:model.live="categoriaId" value="{{ $opcion->id }}" @checked($seleccionada)>
+                                            <span class="fw-bold me-auto">{{ $opcion->nombre }}</span>
+                                            <span class="d-flex flex-wrap gap-2">
+                                                @foreach ($opcion->monedas->where('pivot.valor', '>', 0) as $moneda)
+                                                    <span>{{ Number::currency($moneda->pivot->valor, $moneda->nombre_corto) }}</span>
+                                                @endforeach
+                                            </span>
+                                        </label>
+                                    </li>
+                                @empty
+                                    <li class="list-group-item text-body-secondary px-0">No hay categorías disponibles para esta actividad.</li>
+                                @endforelse
+                            </ul>
+                            @if ($monedas->count() > 1)
+                                <div class="row mt-3">
+                                    <div class="col-12 col-lg-6">
+                                        <label class="form-label" for="abono-moneda">Moneda de pago</label>
+                                        <select id="abono-moneda" class="form-select" wire:model.live="monedaId" required>
+                                            <option value="">Selecciona una moneda</option>
+                                            @foreach ($monedas as $moneda)
+                                                <option value="{{ $moneda->id }}">{{ $moneda->nombre }} · {{ Number::currency($moneda->pivot->valor, $moneda->nombre_corto) }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                </div>
                             @endif
+                        </div>
 
-                            @switch($clase)
-                                @case('corta')
-                                    <input type="text" wire:model.defer="respuestas.{{ $elemento->id }}" class="form-control {{ $errorClass }}">
-                                    @break
-                                @case('larga')
-                                    <textarea wire:model.defer="respuestas.{{ $elemento->id }}" class="form-control {{ $errorClass }}" rows="3"></textarea>
-                                    @break
-                                @case('si_no')
-                                @case('unica_respuesta')
-                                    <select wire:model.defer="respuestas.{{ $elemento->id }}" class="form-select {{ $errorClass }}">
-                                        <option value="">Seleccione una opción</option>
-                                        @foreach ($elemento->opciones as $opcion)
-                                            <option value="{{ $opcion->valor_entero }}">{{ $opcion->valor_texto }}</option>
-                                        @endforeach
-                                    </select>
-                                    @break
-                                @case('multiple_respuesta')
-                                    <div class="row">
-                                        @foreach ($elemento->opciones as $opcion)
-                                            <div class="col-md-4 mb-2">
-                                                <div class="form-check">
-                                                    <input class="form-check-input" type="checkbox" value="{{ $opcion->valor_entero }}" wire:model.defer="respuestas.{{ $elemento->id }}" id="opt-{{ $opcion->id }}">
-                                                    <label class="form-check-label" for="opt-{{ $opcion->id }}">{{ $opcion->valor_texto }}</label>
-                                                </div>
+                        @guest
+                            @if ($categorias->isNotEmpty())
+                                <section class="card p-3 p-md-5 shadow border-top-0 border-1 mb-4" aria-labelledby="abono-datos-contacto">
+                                    <h2 id="abono-datos-contacto" class="h5 fw-semibold mb-3">Datos de contacto</h2>
+                                    <div class="row g-3">
+                                        @foreach (['nombre' => 'Nombre completo', 'identificacion' => 'Número de identificación', 'telefono' => 'Teléfono', 'email' => 'Correo electrónico'] as $campo => $etiqueta)
+                                            <div class="col-12 col-lg-6">
+                                                <label for="abono-contacto-{{ $campo }}" class="form-label">{{ $etiqueta }}</label>
+                                                <input id="abono-contacto-{{ $campo }}" wire:model="contacto.{{ $campo }}"
+                                                    class="form-control @error('contacto.' . $campo) is-invalid @enderror"
+                                                    type="{{ $campo === 'email' ? 'email' : ($campo === 'telefono' ? 'tel' : 'text') }}" required>
                                             </div>
                                         @endforeach
+                                        <div class="col-12 col-lg-6">
+                                            <label class="form-label" for="abono-documento">Tipo de identificación</label>
+                                            <select id="abono-documento" wire:model="contacto.tipo_identificacion_id"
+                                                class="form-select @error('contacto.tipo_identificacion_id') is-invalid @enderror" required>
+                                                <option value="">Selecciona el tipo de identificación</option>
+                                                @foreach ($tiposIdentificacion as $tipo)
+                                                    <option value="{{ $tipo->id }}">{{ $tipo->nombre }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
                                     </div>
-                                    @break
-                                @case('fecha')
-                                    <input type="date" wire:model.defer="respuestas.{{ $elemento->id }}" class="form-control {{ $errorClass }}">
-                                    @break
-                                @case('numero')
-                                @case('moneda')
-                                    <input type="number" wire:model.defer="respuestas.{{ $elemento->id }}" class="form-control {{ $errorClass }}">
-                                    @break
-                                @case('archivo')
-                                @case('imagen')
-                                    @if(isset($respuestas[$elemento->id]) && is_string($respuestas[$elemento->id]))
-                                        {{-- Mostrar archivo ya subido --}}
-                                        <div class="alert alert-secondary d-flex justify-content-between align-items-center">
-                                            <span>
-                                                <i class="ti {{ $clase == 'archivo' ? 'ti-file' : 'ti-photo' }} fs-4 me-2"></i>
-                                                {{ $respuestas[$elemento->id] }}
-                                            </span>
-                                            <button type="button" class="btn btn-sm btn-danger" wire:click="eliminarRespuesta({{ $elemento->id }})">Cambiar</button>
-                                        </div>
-                                    @else
-                                        {{-- Input para subir nuevo --}}
-                                        <input type="file" wire:model="respuestas.{{ $elemento->id }}" class="form-control {{ $errorClass }}" accept="{{ $clase == 'archivo' ? '.pdf,.doc,.docx' : 'image/*' }}">
-                                        <div wire:loading wire:target="respuestas.{{ $elemento->id }}" class="mt-2 text-primary small">
-                                            <span class="spinner-border spinner-border-sm"></span> Subiendo...
-                                        </div>
+                                </section>
+                            @endif
+                        @endguest
+                    @endif
+
+                    @if ($limites && $limites['abierto'])
+                        <section class="card p-3 p-md-5 shadow border-top-0 border-1 mb-4" aria-labelledby="abono-resumen">
+                            <h2 id="abono-resumen" class="h5 fw-semibold mb-3">{{ $compraActual ? 'Agregar un abono' : 'Resumen de la selección' }}</h2>
+                            @if (!$compraActual)
+                                <dl class="row g-2 mb-3 pb-3 border-bottom">
+                                    <dt class="col-6 fw-normal">{{ $categoria->nombre }}</dt>
+                                    <dd class="col-6 mb-0 text-end fw-bold text-primary">
+                                        {{ Number::currency($limites['saldo'], $monedaSeleccionada->nombre_corto) }}
+                                    </dd>
+                                </dl>
+                            @endif
+                            <div class="row">
+                                <div class="col-12 col-lg-6">
+                                    <label class="form-label fw-semibold" for="abono-monto">{{ $limites['final'] ? 'Saldo completo' : 'Valor del abono' }}</label>
+                                    <input id="abono-monto" class="form-control @error('monto') is-invalid @enderror" type="number"
+                                        step="0.01" min="0.01" max="{{ $limites['disponible'] }}" wire:model="monto" required>
+                                    @if ($limites['final'])
+                                        <div class="form-text">El último día debes pagar el saldo completo de {{ $limites['saldo'] }}.</div>
+                                    @elseif ($limites['minimo'] > 0)
+                                        <div class="form-text">Mínimo acumulado de hoy {{ $limites['minimo'] }}.</div>
                                     @endif
-                                    @break
-                            @endswitch
-
-                            @error('respuestas.'.$elemento->id)
-                                <div class="text-danger small mt-1 font-weight-bold">{{ $message }}</div>
-                            @enderror
+                                </div>
+                            </div>
+                        </section>
+                        <div class="d-flex justify-content-end">
+                            <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold"
+                                x-bind:disabled="!(Number($wire.monto) > 0)" @disabled(!is_numeric($monto) || $monto <= 0)>
+                                {{ $compraActual ? 'Preparar otro abono' : ($tieneFormulario ? 'Continuar al formulario' : 'Preparar abono') }}
+                                <i class="ti ti-arrow-right ms-1" aria-hidden="true"></i>
+                            </button>
                         </div>
+                    @elseif ($categoria && $monedaId)
+                        <div class="alert alert-warning">El período de abonos de esta categoría está cerrado o aún no está configurado.</div>
                     @endif
-                @endforeach
-            </div>
+                </form>
             @endif
-        </div>
-
-        <!-- Barra de Navegación Inferior Fija -->
-        <div class="w-100 fixed-bottom py-3 px-4 border-top bg-white z-index-2 shadow-lg">
-            <div class="col-12 col-sm-10 offset-sm-1 col-lg-8 offset-lg-2 d-flex justify-content-between align-items-center">
-                <div>
-                   @if($pasoActual > 1)
-                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4" wire:click="volverPaso">
-                        <i class="ti ti-arrow-left me-1"></i> Volver a Carrito
-                    </button>
-                    @endif
-                </div>
-
-                <div>
-                    @if($pasoActual == 1)
-                        @if ($actividad->tipo->permite_abonos && $primeraVez)
-                            <button class="btn btn-primary rounded-pill px-5 py-2 fw-bold"
-                                wire:click="crearAbono" @if (empty($carrito)) disabled @endif>
-                                <span wire:loading.remove wire:target="crearAbono">
-                                    {{ $totalPasos > 1 ? 'Continuar a Formulario' : 'Continuar con el abono' }} <i class="ti ti-arrow-right ms-1"></i>
-                                </span>
-                                <span wire:loading wire:target="crearAbono">
-                                    <span class="spinner-border spinner-border-sm"></span> Procesando...
-                                </span>
-                            </button>
-                        @elseif(isset($compraActual->id) && !$primeraVez && $actividad->tipo->permite_abonos)
-                            <button class="btn btn-primary rounded-pill px-5 py-2 fw-bold"
-                                wire:click="crearAbono" @if (empty($carrito)) disabled @endif>
-                                <span wire:loading.remove wire:target="crearAbono">
-                                    Siguiente <i class="ti ti-arrow-right ms-1"></i>
-                                </span>
-                                <span wire:loading wire:target="crearAbono">
-                                    <span class="spinner-border spinner-border-sm"></span> Procesando...
-                                </span>
-                            </button>
-                        @endif
-                    @else
-                        <button type="button"
-                            wire:click="finalizarProcesoAbono"
-                            wire:loading.attr="disabled"
-                            class="btn btn-primary rounded-pill px-5 py-2 fw-bold">
-
-                            <span wire:loading wire:target="finalizarProcesoAbono">
-                                <span class="spinner-border spinner-border-sm me-2"></span> Procesando...
-                            </span>
-
-                            <span wire:loading.remove wire:target="finalizarProcesoAbono">
-                                Finalizar Inscripción <i class="ti ti-check ms-1"></i>
-                            </span>
-                        </button>
-                    @endif
-                </div>
-            </div>
-        </div>
+        @elseif ($limites && !$limites['abierto'] && $limites['saldo'] > 0)
+            <p>El período para registrar abonos está cerrado.</p>
+        @endif
     </div>
-    <!-- no eliminar este div por favor-->
-    <style>
-        .minus {
-            border: solid 2px #1977E5 !important;
-            border-radius: 20px;
-            padding: 2px !important;
-            width: 31px;
-            height: 30px;
-            margin-right: 6px;
-            color: #1977E5;
-            background: transparent;
-        }
-
-        .plus {
-            border: solid 2px #1977E5 !important;
-            border-radius: 20px;
-            padding: 2px !important;
-            width: 31px;
-            height: 30px;
-            margin-left: 6px;
-            color: #1977E5;
-            background: transparent;
-        }
-
-        input[type=number]::-webkit-inner-spin-button,
-        input[type=number]::-webkit-outer-spin-button {
-            -webkit-appearance: none;
-            margin: 0;
-        }
-
-        input[type=number] {
-            -moz-appearance: textfield;
-        }
-
-        body {
-            overflow-x: hidden;
-            background: #FFF;
-        }
-
-        /* Estilos personalizados para el stepper */
-        .step {
-            margin: 20px;
-        }
-
-        .bs-stepper-icon {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            width: 60px;
-            height: 60px;
-            border-radius: 50%;
-            transition: all 0.3s ease;
-        }
-
-        .step.active .bs-stepper-icon {
-
-            box-shadow: 0 4px 6px rgba(59, 113, 254, 0.2);
-        }
-
-        .step.active .bs-stepper-icon svg {
-            fill: white;
-            width: 60%;
-            height: 60%;
-        }
-
-        @media (max-width: 768px) {
-            .bs-stepper-icon {
-                width: 50px;
-                height: 50px;
-            }
-
-            .line {
-                display: none !important;
-            }
-
-            .bs-stepper-label {
-                font-size: 0.8rem;
-            }
-        }
-    </style>
-
-    <script>
-        Livewire.on('msn', () => {
-            Swal.fire({
-                title: event.detail.msnTitulo,
-                html: event.detail.msnTexto,
-                icon: event.detail.msnIcono,
-                customClass: {
-                    confirmButton: 'btn btn-primary'
-                },
-                buttonsStyling: false
-            });
-        });
-
-
-        document.addEventListener('livewire:initialized', () => {
-            Livewire.on('mostrarMensaje', (data) => {
-                Swal.fire({
-                    title: data[0].titulo,
-                    text: data[0].mensaje,
-                    icon: data[0].tipo,
-                    confirmButtonText: 'OK',
-                    cancelButton: true
-                });
-            });
-        });
-
-        document.addEventListener('livewire:initialized', () => {
-            Livewire.on('mostrarMensajeMoneda', (data) => {
-                Swal.fire({
-                    title: data[0].titulo,
-                    text: data[0].mensaje,
-                    icon: data[0].tipo,
-                    confirmButtonText: 'OK',
-                    cancelButton: true
-                }).then((result) => {
-
-                    // location.reload(); // Recargar la página
-
-                });
-            });
-        });
-    </script>
 </div>

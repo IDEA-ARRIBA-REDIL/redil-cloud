@@ -2,31 +2,32 @@
 
 namespace App\Livewire\Taquilla;
 
-use App\Mail\InscripcionConfirmacionMail;
-use App\Models\AbonoCategoria;
 use App\Models\Actividad;
 use App\Models\ActividadCategoria;
-use App\Models\ActividadCategoriaMoneda;
 use App\Models\Caja;
 use App\Models\Compra;
-use App\Models\EstadoPago;
-use App\Models\Inscripcion;
 use App\Models\Moneda;
 use App\Models\Pago;
 use App\Models\TipoPago;
-use App\Models\User; //
-use App\Services\EstadoFinancieroService; //
-use Carbon\Carbon;
-use Exception;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
+use App\Models\User;
+use App\Services\AbonosActividadService;
+use App\Services\FormularioAbonoService;
+use App\Services\ImporteMonetario;
+use App\Services\RegistroPagoTaquillaService;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\WithFileUploads;
+use Throwable;
 
 class ProcesarAbono extends Component
 {
-    // --- PROPIEDADES RECIBIDAS (PROPS) ---
-    public User $usuario;
+    use WithFileUploads;
+
+    public User $comprador;
+
+    public User $inscrito;
 
     public Actividad $actividad;
 
@@ -36,464 +37,161 @@ class ProcesarAbono extends Component
 
     public Moneda $moneda;
 
-    // ===================================================================
-    // ¡PROPIEDADES CORREGIDAS!
-    // ===================================================================
-    /**
-     * El usuario que paga (Padre/Comprador).
-     * Recibido desde 'procesar-venta.blade.php'
-     */
-    public User $comprador;
-
-    /**
-     * El usuario que asiste (Hijo/Inscrito).
-     * Recibido como 'usuario' desde 'procesar-venta.blade.php'
-     */
-    public User $inscrito;
-
-    // --- Lógica de Abonos (Adaptada de AbonoCarrito.php) ---
     public ?Compra $compraActual = null;
 
-    public $primeraVez = true; // ¿Es el primer pago de este usuario para esta actividad?
+    public array $camposAdicionales = [];
 
-    public $valorTotalCategoria = 0;
+    public array $respuestas = [];
 
-    public $totalYaPagado = 0;
+    #[Locked]
+    public array $pagos = [];
 
-    public $valorMinimoAbono = 0; // El mínimo requerido HOY
+    #[Locked]
+    public string $operacionId;
 
-    public $valorMaximoAbono = 0; // El total restante
+    public string $nuevoPagoValor = '';
 
-    public $mensajeAbono = ''; // Mensaje de ayuda (ej. "Fecha límite: ...")
+    public ?int $nuevoPagoTipoId = null;
 
-    public $abonosFinalizados = false;
+    public string $nuevoPagoVoucher = '';
 
-    // --- Lógica de Campos Adicionales ---
-    public $camposAdicionales = [];
-
-    public $camposAdicionalesModelo;
-
-    // --- Lógica de Pagos Divididos ---
-    public $tiposPagoDisponibles = [];
-
-    public $pagos = [];
-
-    public $valorRestante = 0; // El restante de *esta* transacción
-
-    public $nuevoPagoValor;
-
-    public $nuevoPagoTipoId;
-
-    public $nuevoPagoVoucher = '';
-
-    /**
-     * MÉTODO MOUNT (Constructor)
-     * Carga todos los datos iniciales y calcula los montos del abono.
-     */
-    /**
-     * MÉTODO MOUNT (Constructor)
-     * ¡CORREGIDO!
-     */
-    public function mount(User $comprador, User $usuario, Actividad $actividad, Caja $cajaActiva, ActividadCategoria $categoria, Moneda $moneda)
+    public function mount(User $comprador, User $usuario, Actividad $actividad, Caja $cajaActiva, ActividadCategoria $categoria, Moneda $moneda): void
     {
-        $this->cajaActiva = $cajaActiva;
-
-        // 0. Validar operatividad y horario de la caja
-        if (! $this->cajaActiva->puedeOperar()) {
-            return redirect()->route('taquilla.operar', $this->cajaActiva);
-        }
-
-        // 1. Asignar propiedades
         $this->comprador = $comprador;
-        $this->inscrito = $usuario; // Asigna el 'usuario' entrante a nuestra propiedad 'inscrito'
+        $this->inscrito = $usuario;
         $this->actividad = $actividad;
+        $this->cajaActiva = $cajaActiva;
         $this->categoria = $categoria;
         $this->moneda = $moneda;
+        $this->operacionId = (string) Str::uuid();
+        $this->autorizar();
 
-        // 2. Cargar datos para el pago
-        $this->tiposPagoDisponibles = TipoPago::where('habilitado_punto_pago', true)
-            ->where('activo', true)
-            ->get();
-        $this->nuevoPagoTipoId = $this->tiposPagoDisponibles->first()->id ?? null;
-        $this->camposAdicionalesModelo = $this->actividad->camposAdicionales; //
-
-        // 3. Buscar si ya existe una Compra (¡USANDO AL COMPRADOR!)
-        //
-        $this->compraActual = Compra::where('user_id', $this->comprador->id) // <-- ¡CORREGIDO!
-            ->where('actividad_id', $this->actividad->id)
-            ->first();
-        $this->primeraVez = is_null($this->compraActual);
-
-        // 4. Calcular los montos (Esta lógica ya considera los abonos)
-        $this->calcularLimitesAbono(); //
-
-        // 5. Establecer el valor restante para el pago dividido
-        $this->valorRestante = $this->valorMaximoAbono;
-    }
-
-    /**
-     * ¡NUEVO MÉTODO HELPER!
-     * Calcula los montos de abono (lógica de AbonoCarrito.php).
-     */
-    public function calcularLimitesAbono()
-    {
-        $fechaActual = Carbon::now();
-        $categoriaId = $this->categoria->id;
-        $monedaId = $this->moneda->id;
-
-        // 1. Obtener el VALOR TOTAL de la categoría
-        //
-        $this->valorTotalCategoria = ActividadCategoriaMoneda::where('actividad_categoria_id', $categoriaId)
-            ->where('moneda_id', $monedaId)
-            ->value('valor');
-
-        // 2. Obtener el TOTAL YA PAGADO por el usuario
-        $this->totalYaPagado = 0;
-        if (! $this->primeraVez) {
-            //
-            $this->totalYaPagado = Pago::where('compra_id', $this->compraActual->id)
-                ->where('moneda_id', $monedaId)
-                // (OPCIONAL: filtrar por estado de pago aprobado)
-                ->sum('valor');
-        }
-
-        // 3. Calcular el VALOR MÍNIMO REQUERIDO HOY
-        //
-        $valorMinimoRequerido = 0;
-        $fechaLimiteAbonoActual = null;
-        $abonosDefinidos = AbonoCategoria::where('actividad_categoria_id', $categoriaId)
-            ->where('moneda_id', $monedaId)
-            ->with('abono') // Carga la relación para ver las fechas
-            ->get();
-
-        foreach ($abonosDefinidos as $abonoCat) {
-            if ($fechaActual >= $abonoCat->abono->fecha_inicio) {
-                // Si la fecha de inicio del abono ya pasó, se suma
-                $valorMinimoRequerido += $abonoCat->valor;
-                $fechaLimiteAbonoActual = $abonoCat->abono->fecha_fin;
-            }
-        }
-
-        // 4. Calcular los valores finales
-        // El mínimo a pagar hoy es lo requerido MENOS lo que ya pagó
-        $this->valorMinimoAbono = max(0, $valorMinimoRequerido - $this->totalYaPagado);
-
-        // El máximo a pagar es el total MENOS lo que ya pagó
-        $this->valorMaximoAbono = $this->valorTotalCategoria - $this->totalYaPagado;
-
-        // 5. Establecer el valor sugerido en el input
-        $this->nuevoPagoValor = $this->valorMinimoAbono > 0 ? $this->valorMinimoAbono : null;
-
-        // 6. Generar mensaje de ayuda
-        if ($this->valorMaximoAbono <= 0) {
-            $this->abonosFinalizados = true;
-            $this->mensajeAbono = '¡Felicitaciones! Ya has completado todos los pagos para esta actividad.';
-        } elseif ($fechaLimiteAbonoActual) {
-            $this->mensajeAbono = 'Fecha límite para este abono: '.Carbon::parse($fechaLimiteAbonoActual)->format('d/m/Y');
+        $this->compraActual = app(AbonosActividadService::class)->compraDelInscrito($actividad, $comprador, $usuario);
+        if ($this->compraActual) {
+            $this->categoria = $this->compraActual->inscripciones()->firstOrFail()->categoriaActividad;
+            $this->moneda = $this->compraActual->moneda;
+        } elseif ($actividad->tipo->requiere_inicio_sesion) {
+            abort_unless($actividad->categoriasDisponiblesParaUsuario($usuario->id)->contains('id', $categoria->id), 403);
         }
     }
 
-    // ===================================================================
-    // LÓGICA DE PAGOS DIVIDIDOS (Idéntica a ProcesarMatriculaEscuela)
-    //
-    // ===================================================================
-
-    public function anadirPago()
+    public function anadirPago(AbonosActividadService $abonos): void
     {
-        // 0. Validar operatividad y horario de la caja
-        if (! $this->cajaActiva->puedeOperar()) {
-            $mensaje = $this->cajaActiva->obtenerMensajeFueraDeHorario() ?? 'La caja no se encuentra habilitada para operar en este momento.';
-            $this->dispatch('notificacion', tipo: 'error', titulo: 'Operación no permitida', mensaje: $mensaje);
-
-            return;
+        $this->autorizar();
+        $datos = $this->validate([
+            'nuevoPagoValor' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:999999999999'],
+            'nuevoPagoTipoId' => ['required', 'integer'],
+            'nuevoPagoVoucher' => ['nullable', 'string', 'max:100'],
+        ]);
+        $tipo = $this->tipos()->findOrFail($this->nuevoPagoTipoId);
+        if ($tipo->codigo_datafono && blank($this->nuevoPagoVoucher)) {
+            throw ValidationException::withMessages(['nuevoPagoVoucher' => 'Escribe el código del comprobante.']);
         }
-
-        $valor = floatval($this->nuevoPagoValor);
-
-        if ($valor <= 0) {
-            $this->dispatch('notificacion', tipo: 'error', mensaje: 'El valor debe ser mayor a cero.');
-
-            return;
-        }
-
-        // --- NUEVA RESTRICCIÓN: VALORES CERRADOS ---
-        if ($this->actividad->pagos_abonos_con_valores_cerrados) {
-            if ($valor != $this->valorMinimoAbono) {
-                $this->dispatch('notificacion',
-                    tipo: 'error',
-                    mensaje: 'Esta actividad solo permite pagos con el valor exacto del abono ($'.number_format($this->valorMinimoAbono).').'
-                );
-
-                return;
+        $limites = $this->limites($abonos);
+        $monto = ImporteMonetario::normalizar($datos['nuevoPagoValor']);
+        $total = ImporteMonetario::sumar([...array_column($this->pagos, 'valor'), $monto]);
+        $abonos->validarMedio($tipo, $monto, $limites['saldo'], $this->moneda->id);
+        if ($limites['final']) {
+            if ($this->pagos !== []) {
+                throw ValidationException::withMessages(['monto' => 'El saldo final se paga en un solo pago.']);
             }
+            $abonos->validarMonto($limites, $total);
+        } elseif (ImporteMonetario::comparar($total, $limites['disponible']) > 0) {
+            throw ValidationException::withMessages(['monto' => 'El importe supera el saldo disponible.']);
         }
-
-        // ¡CAMBIO! Validamos contra el máximo posible (total restante)
-        if ($valor > $this->valorMaximoAbono) {
-            $this->dispatch('notificacion', tipo: 'error', mensaje: 'El valor no puede ser mayor que el total restante ('.$this->valorMaximoAbono.').');
-
-            return;
-        }
-        if ($valor > $this->valorRestante) {
-            $this->dispatch('notificacion', tipo: 'error', mensaje: 'El valor no puede ser mayor que el restante de esta transacción.');
-
-            return;
-        }
-
-        $tipoPago = $this->tiposPagoDisponibles->find($this->nuevoPagoTipoId);
-
-        if ($tipoPago && $tipoPago->codigo_datafono && empty($this->nuevoPagoVoucher)) {
-            $this->addError('nuevoPagoVoucher', 'El código es obligatorio.');
-
-            return;
-        }
-        $this->resetErrorBag('nuevoPagoVoucher');
 
         $this->pagos[] = [
-            'tipo_pago_id' => $this->nuevoPagoTipoId,
-            'nombre' => $tipoPago->nombre,
-            'valor' => $valor,
-            'codigo_vaucher' => ($tipoPago && $tipoPago->codigo_datafono) ? $this->nuevoPagoVoucher : null,
+            'tipo_pago_id' => $tipo->id, 'nombre' => $tipo->nombre, 'valor' => $monto,
+            'codigo_vaucher' => $tipo->codigo_datafono ? $this->nuevoPagoVoucher : null,
         ];
-
-        $this->actualizarRestante();
-        $this->nuevoPagoValor = '';
-        $this->nuevoPagoVoucher = '';
+        $this->reset(['nuevoPagoValor', 'nuevoPagoVoucher']);
     }
 
-    public function quitarPago($index)
+    public function quitarPago(int $indice): void
     {
-        unset($this->pagos[$index]);
+        $this->autorizar();
+        unset($this->pagos[$indice]);
         $this->pagos = array_values($this->pagos);
-        $this->actualizarRestante();
     }
 
-    private function actualizarRestante()
+    public function confirmarAbono(AbonosActividadService $abonos, RegistroPagoTaquillaService $registro, FormularioAbonoService $formulario)
     {
-        $totalPagadoEstaTransaccion = collect($this->pagos)->sum('valor');
-        // El restante es el MÁXIMO (total) menos lo que está pagando AHORA
-        $this->valorRestante = $this->valorMaximoAbono - $totalPagadoEstaTransaccion;
-    }
-
-    // ===================================================================
-    // ¡LÓGICA FINAL DE LA TRANSACCIÓN!
-    // ===================================================================
-
-    public function confirmarAbono()
-    {
-        // 0. Validar operatividad y horario de la caja
-        if (! $this->cajaActiva->puedeOperar()) {
-            $mensaje = $this->cajaActiva->obtenerMensajeFueraDeHorario() ?? 'La caja no se encuentra habilitada para operar en este momento.';
-            $this->dispatch('notificacion', tipo: 'error', titulo: 'Operación no permitida', mensaje: $mensaje);
-
-            return;
+        $this->autorizar();
+        $existente = Pago::query()->where('operacion_id', $this->operacionId)->where('registro_caja_id', $this->cajaActiva->id)->first();
+        if ($existente) {
+            return redirect()->route('taquilla.compraFinalizada', $existente->compra_id);
         }
 
-        // 1. Validar Campos Adicionales (solo si es la primera vez)
-        if ($this->primeraVez) {
-            $this->validarCamposAdicionales();
-        }
-
-        // 2. Validar Pago
-        $totalPagadoEstaTransaccion = collect($this->pagos)->sum('valor');
-
-        if ($totalPagadoEstaTransaccion <= 0) {
-            $this->dispatch('notificacion', tipo: 'error', mensaje: 'Debe añadir al menos un pago.');
-
-            return;
-        }
-        // Validamos que el pago de HOY cumpla el MÍNIMO requerido
-        if ($totalPagadoEstaTransaccion < $this->valorMinimoAbono) {
-            $this->dispatch('notificacion', tipo: 'error', mensaje: 'El pago debe ser de al menos $'.number_format($this->valorMinimoAbono));
-
-            return;
-        }
-
-        $registroCajaId = null; // Placeholder
-
-        // 2.1 Validar Límite de Dinero en Caja (Nuevo Requisito)
-        foreach ($this->pagos as $pagoInfo) {
-            $tipoPago = TipoPago::find($pagoInfo['tipo_pago_id']);
-
-            if ($tipoPago && $tipoPago->tiene_limite_dinero_acumulado) {
-                // Verificar si la caja tiene un límite configurado
-                if ($this->cajaActiva->limite_dinero_acumulado > 0) {
-
-                    // CAMBIO: Validamos si YA se alcanzó el límite, no si se va a superar.
-                    if ($this->cajaActiva->dinero_acumulado >= $this->cajaActiva->limite_dinero_acumulado) {
-                        $this->dispatch('notificacion',
-                            tipo: 'error',
-                            titulo: '¡Caja Llena!',
-                            mensaje: "La caja ya ha alcanzado su tope de dinero para {$tipoPago->nombre}. Debe solicitar una recolección antes de recibir más pagos de este tipo."
-                        );
-
-                        return;
-                    }
-                }
-            }
-        }
-
-        // 3. INICIO DE LA TRANSACCIÓN
-        DB::beginTransaction();
+        $elementos = $this->compraActual ? new \Illuminate\Database\Eloquent\Collection : $formulario->elementos($this->actividad);
+        $datos = $this->compraActual ? [] : $this->validate([
+            ...$formulario->reglas($elementos), ...$formulario->reglasAdicionales($this->actividad),
+        ], [], $formulario->atributos($elementos));
+        $archivos = [];
         try {
-            $categoria = ActividadCategoria::where('id', $this->categoria->id)
-                ->lockForUpdate()
-                ->first();
-
-            // 4. Crear/Obtener Compra e Inscripción (SOLO SI ES PRIMERA VEZ)
-            $compra = $this->compraActual; // Nulo si es primera vez
-            $inscripcion = null;
-
-            if ($this->primeraVez) {
-                // Validar Aforo (solo la primera vez)
-                if ($categoria->aforo > 0 && $categoria->aforo_ocupado >= $categoria->aforo) {
-                    $this->dispatch('notificacion', tipo: 'error', titulo: '¡Límite Superado!', mensaje: 'Los cupos se agotaron.');
-                    DB::rollBack();
-
-                    return;
+            $compra = $this->actividad->getConnection()->transaction(function () use ($abonos, $registro, $formulario, $elementos, $datos, &$archivos): Compra {
+                Actividad::query()->lockForUpdate()->findOrFail($this->actividad->id);
+                $compra = $this->compraActual
+                    ? Compra::query()->lockForUpdate()->findOrFail($this->compraActual->id)
+                    : $abonos->nuevaCompra($this->actividad, $this->categoria, $this->moneda->id, $this->comprador, $this->inscrito);
+                abort_unless($compra->gestion_abonos && (int) $compra->actividad_id === (int) $this->actividad->id
+                    && (int) $compra->user_id === (int) $this->comprador->id, 403);
+                $inscripcion = $compra->inscripciones()->where('user_id', $this->inscrito->id)->firstOrFail();
+                if ($compra->pagos()->where('operacion_id', $this->operacionId)->exists()) {
+                    return $compra;
+                }
+                $limites = $abonos->limites($this->actividad, $inscripcion->categoriaActividad, $compra->moneda_id, $compra);
+                $total = ImporteMonetario::sumar(array_column($this->pagos, 'valor'));
+                $abonos->validarMonto($limites, $total);
+                if ($limites['final'] && count($this->pagos) !== 1) {
+                    throw ValidationException::withMessages(['monto' => 'El saldo final se paga en un solo pago.']);
+                }
+                foreach ($this->pagos as $pago) {
+                    $abonos->validarMedio($this->tipos()->findOrFail($pago['tipo_pago_id']), $pago['valor'], $limites['saldo'], $compra->moneda_id);
+                }
+                $abonos->reservarCupo($inscripcion);
+                $registro->registrar($compra, $this->cajaActiva, $this->pagos, $this->operacionId, $inscripcion->actividad_categoria_id,
+                    pagoCompleto: $limites['final'], periodoAbonoId: $limites['periodo']);
+                if (! $this->compraActual) {
+                    $formulario->guardarAdicionales($this->actividad, $inscripcion, $datos['camposAdicionales'] ?? []);
+                    $formulario->guardar($inscripcion, $elementos, $datos['respuestas'] ?? [], $archivos);
                 }
 
-                // ===============================================
-                // ¡INICIO DE LA CORRECCIÓN CRÍTICA!
-                // ===============================================
-
-                // Crear Compra (Usa solo $this->comprador)
-                $compra = Compra::create([
-                    'user_id' => $this->comprador->id,
-                    'actividad_id' => $this->actividad->id,
-                    'moneda_id' => $this->moneda->id,
-                    'fecha' => now(),
-                    'valor' => $this->valorTotalCategoria, // El valor total de la deuda
-                    'estado' => 2, // 2 = Pendiente
-                    'nombre_completo_comprador' => $this->comprador->nombre(3),
-                    'identificacion_comprador' => $this->comprador->identificacion,
-                    'telefono_comprador' => $this->comprador->telefono_movil,
-                    'email_comprador' => $this->comprador->email,
-                    'metodo_pago_id' => 0,
-                ]);
-
-                // Crear Inscripción (Usa solo $this->inscrito)
-                $inscripcion = Inscripcion::create([
-                    'user_id' => $this->inscrito->id,
-                    'actividad_categoria_id' => $this->categoria->id,
-                    'compra_id' => $compra->id,
-                    'fecha' => now(),
-                    'estado' => $this->actividad->estado_inscripcion_defecto,
-                    'json_campos_adicionales' => json_encode($this->camposAdicionales),
-                    'nombre_inscrito' => $this->inscrito->nombre(4),
-                ]);
-
-                // ===============================================
-                // ¡FIN DE LA CORRECCIÓN CRÍTICA!
-                // ===============================================
-
-                // Incrementar Aforo (solo la primera vez)
-                // Incrementar Aforo (solo la primera vez)
-                $categoria->aforo_ocupado = ($categoria->aforo_ocupado ?? 0) + 1;
-                $categoria->save();
-            }
-
-            // 5. Crear los registros de Pagos (divididos)
-            $finanzas = app(EstadoFinancieroService::class);
-            foreach ($this->pagos as $pagoInfo) {
-                $tipoPagoId = (int) $pagoInfo['tipo_pago_id'];
-                try {
-                    $estadoPagoId = $finanzas->estadoAprobado($tipoPagoId)->id;
-                } catch (\Throwable) {
-                    $estadoPago = EstadoPago::where('tipo_pago_id', $tipoPagoId)
-                        ->where('estado_final_inscripcion', true)
-                        ->first();
-                    $estadoPagoId = $estadoPago?->id ?? 3;
-                }
-
-                Pago::create([
-                    'compra_id' => $compra->id,
-                    'tipo_pago_id' => $tipoPagoId,
-                    'estado_pago_id' => $estadoPagoId,
-                    'moneda_id' => $this->moneda->id,
-                    'valor' => $pagoInfo['valor'],
-                    'fecha' => now(),
-                    'actividad_categoria_id' => $this->categoria->id,
-                    'registro_caja_id' => $this->cajaActiva->id,
-                    'codigo_vaucher' => $pagoInfo['codigo_vaucher'] ?? null,
-                ]);
-
-                // Actualizar acumulado en caja si aplica
-                $tipoPago = TipoPago::find($pagoInfo['tipo_pago_id']);
-                if ($tipoPago && $tipoPago->tiene_limite_dinero_acumulado) {
-                    $this->cajaActiva->refresh();
-                    $this->cajaActiva->dinero_acumulado = ($this->cajaActiva->dinero_acumulado ?? 0) + $pagoInfo['valor'];
-                    $this->cajaActiva->save();
-                }
-            }
-
-            // 6. Actualizar estado de la Compra si se completó el pago
-            $nuevoTotalPagado = $this->totalYaPagado + $totalPagadoEstaTransaccion;
-            if ($nuevoTotalPagado >= $this->valorTotalCategoria) {
-                $compra->update(['estado' => 1]); // 1 = Pagada
-            }
-
-            // 7. ¡ÉXITO!
-            DB::commit();
-
-            // 8. Enviar correo (solo la primera vez)
-            if ($this->primeraVez && $inscripcion) {
-                $this->_enviarCorreoDeConfirmacion($inscripcion);
-            }
-
-            // 9. Notificar y Redirigir
-            $this->dispatch('notificacion', tipo: 'success', mensaje: '¡Abono procesado con éxito!');
-
-            return redirect()->route('taquilla.compraFinalizada', $compra);
-        } catch (Exception $e) {
-            DB::rollBack();
-            Log::error('Error al procesar abono en taquilla: '.$e->getMessage());
-            $this->dispatch('notificacion', tipo: 'error', mensaje: 'Error al procesar el abono: '.$e->getMessage());
+                return $compra;
+            });
+        } catch (Throwable $exception) {
+            $formulario->limpiarArchivos($archivos);
+            throw $exception;
         }
+
+        return redirect()->route('taquilla.compraFinalizada', $compra);
     }
 
-    /**
-     * ¡NUEVO HELPER!
-     * Valida los campos adicionales requeridos.
-     */
-    private function validarCamposAdicionales()
+    private function autorizar(): void
     {
-        $reglas = [];
-        $mensajes = [];
-        foreach ($this->camposAdicionalesModelo as $campo) {
-            if ($campo->obligatorio) { //
-                $reglas['camposAdicionales.'.$campo->id] = 'required';
-                $mensajes['camposAdicionales.'.$campo->id.'.required'] = "El campo '{$campo->nombre}' es obligatorio.";
-            }
-        }
-        if (! empty($reglas)) {
-            $this->validate($reglas, $mensajes);
-        }
+        abort_unless((int) $this->cajaActiva->user_id === (int) auth()->id() && auth()->check()
+            && app(AbonosActividadService::class)->aplica($this->actividad) && $this->actividad->punto_de_pago
+            && (int) $this->categoria->actividad_id === (int) $this->actividad->id && ! $this->categoria->solo_invitaciones_directas, 403);
+        abort_unless($this->comprador->is($this->inscrito) || $this->comprador->parientesDelUsuario()->whereKey($this->inscrito->id)->exists(), 403);
     }
 
-    /**
-     * ¡NUEVO HELPER!
-     * Envía el correo de confirmación.
-     */
-    private function _enviarCorreoDeConfirmacion(Inscripcion $inscripcion)
+    private function tipos()
     {
-        try {
-            $inscripcion->load('categoriaActividad.actividad', 'compra.user', 'user');
-            $actividad = $inscripcion->categoriaActividad->actividad;
-            // El email del INSCRITO si existe, si no, el del COMPRADOR
-            $emailDestinatario = $this->inscrito->email ?? $this->comprador->email;
+        return TipoPago::query()->where('activo', true)->where('habilitado_punto_pago', true);
+    }
 
-            if (filter_var($emailDestinatario, FILTER_VALIDATE_EMAIL)) {
-                Mail::to($emailDestinatario)->send(new InscripcionConfirmacionMail($inscripcion, $actividad));
-            }
-        } catch (Exception $e) {
-            Log::error("Fallo al enviar correo para inscripción #{$inscripcion->id}: ".$e->getMessage());
-            $this->dispatch('notificacion', tipo: 'warning', mensaje: 'Abono registrado, pero falló el envío de correo.');
-        }
+    private function limites(AbonosActividadService $abonos): array
+    {
+        return $abonos->limites($this->actividad, $this->categoria, $this->moneda->id, $this->compraActual);
     }
 
     public function render()
     {
-        return view('livewire.taquilla.procesar-abono');
+        $this->autorizar();
+
+        return view('livewire.taquilla.procesar-abono', [
+            'limites' => $this->limites(app(AbonosActividadService::class)),
+            'tiposPagoDisponibles' => $this->tipos()->get(),
+            'elementos' => $this->compraActual ? collect() : app(FormularioAbonoService::class)->elementos($this->actividad),
+        ]);
     }
 }

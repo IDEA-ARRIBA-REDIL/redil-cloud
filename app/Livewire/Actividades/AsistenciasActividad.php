@@ -11,6 +11,7 @@ use App\Models\TareaConsolidacionUsuario;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -36,6 +37,7 @@ class AsistenciasActividad extends Component
      * Controla si el módulo está bloqueado o no.
      * Se inicializa en 'false'.
      */
+    #[Locked]
     public bool $desbloqueado = false;
 
     /**
@@ -120,6 +122,9 @@ class AsistenciasActividad extends Component
     #[On('qrCodeScanned')]
     public function handleSuccessfulScan($qrText): void
     {
+        if (! $this->desbloqueado) {
+            return;
+        }
         // 1. Decodificamos el JSON que viene del QR
         $datosQr = json_decode($qrText, true);
 
@@ -139,6 +144,10 @@ class AsistenciasActividad extends Component
 
         // 2. Usamos un switch para manejar los diferentes tipos de QR
         switch ($datosQr['tipo']) {
+            case 'verificar_asistencia_inscripcion_abonos':
+                $inscripcion = $this->actividad->inscripciones()->find($datosQr['id']);
+                break;
+
             case 'verificar_asistencia_inscripcion_usuario':
                 // Buscamos la inscripción del usuario para ESTA actividad
                 $inscripcion = Inscripcion::with(['user', 'categoriaActividad.actividad'])->find($datosQr['id']);
@@ -172,6 +181,13 @@ class AsistenciasActividad extends Component
                 'icon' => 'error',
                 'interactive' => true,
             ]);
+        } elseif ($inscripcion->es_invitacion_directa) {
+            $this->dispatch('showAlert', [
+                'title' => 'Invitado directo',
+                'text' => 'Registra la asistencia de este invitado desde el listado.',
+                'icon' => 'info',
+                'interactive' => false,
+            ]);
         } elseif ($inscripcion->categoriaActividad && $inscripcion->categoriaActividad->actividad_id != $this->actividad->id) {
             $nombreActividadReal = $inscripcion->categoriaActividad->actividad->nombre ?? 'otra actividad';
             $detalles = $inscripcion->categoriaActividad->actividad->detalles_finales ?? '';
@@ -183,7 +199,20 @@ class AsistenciasActividad extends Component
             ]);
         } else {
             // 4. Lógica de registro de asistencia (una por día)
-            $this->registrarAsistencia($inscripcion);
+            DB::transaction(function () use ($inscripcion, $datosQr): void {
+                $actual = Inscripcion::query()->lockForUpdate()->find($inscripcion->id);
+                if (! $actual) {
+                    return;
+                }
+                $tipoAbono = $datosQr['tipo'] === 'verificar_asistencia_inscripcion_abonos';
+                if (($tipoAbono && ! app(\App\Services\AbonosActividadService::class)->validarQr($actual, $datosQr))
+                    || (! $tipoAbono && $actual->abono_version_traslado > 0)) {
+                    $this->dispatch('showAlert', title: 'QR desactualizado', text: 'Descarga el ticket vigente de la inscripción.', icon: 'warning', interactive: true);
+
+                    return;
+                }
+                $this->registrarAsistencia($actual);
+            });
         }
     }
 
@@ -206,14 +235,38 @@ class AsistenciasActividad extends Component
      */
     public function toggleAsistencia($inscripcionId): void
     {
-        if (isset($this->asistenciasRegistradasHoy[$inscripcionId])) {
-            $this->eliminarAsistencia($inscripcionId);
-        } else {
-            $inscripcion = Inscripcion::find($inscripcionId);
-            if ($inscripcion) {
-                $this->registrarAsistencia($inscripcion);
-            }
+        if (! $this->desbloqueado) {
+            return;
         }
+
+        DB::transaction(function () use ($inscripcionId): void {
+            $inscripcion = Inscripcion::query()
+                ->whereRelation('categoriaActividad', 'actividad_id', $this->actividad->id)
+                ->lockForUpdate()
+                ->find($inscripcionId);
+            if (! $inscripcion) {
+                return;
+            }
+
+            if ($inscripcion->es_invitacion_directa && ($inscripcion->estado !== Inscripcion::ESTADO_REALIZADA || ! $inscripcion->compra_id)) {
+                $this->dispatch('showAlert', [
+                    'title' => 'Formulario pendiente',
+                    'text' => 'Completa el formulario de la invitación para registrar asistencia.',
+                    'icon' => 'warning',
+                    'interactive' => false,
+                ]);
+
+                return;
+            }
+
+            if (isset($this->asistenciasRegistradasHoy[$inscripcionId])) {
+                $this->eliminarAsistencia($inscripcionId);
+
+                return;
+            }
+
+            $this->registrarAsistencia($inscripcion);
+        });
     }
 
     /**
@@ -222,6 +275,11 @@ class AsistenciasActividad extends Component
      */
     private function registrarAsistencia(Inscripcion $inscripcion): void
     {
+        if (! app(\App\Services\AbonosActividadService::class)->habilitaAsistencia($inscripcion)) {
+            $this->dispatch('showAlert', title: 'Saldo pendiente', text: 'Para registrar la asistencia la compra debe estar liquidada y tener cupo confirmado.', icon: 'warning', interactive: false);
+
+            return;
+        }
         if (! $this->actividad->activa) {
             $this->dispatch('showAlert', [
                 'title' => 'Actividad Inactiva',

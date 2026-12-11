@@ -13,6 +13,7 @@ use Illuminate\Support\Number;
 
 <!-- Page -->
 @section('page-style')
+@endsection
 
 
 @section('vendor-style')
@@ -80,6 +81,9 @@ use Illuminate\Support\Number;
 </div>
 @endif
 <p class="mb-4 text-dark">Gestiona los abonos para tu actividad: <b>{{ $actividad->nombre }}</b></p>
+@if (\App\Services\GestionAbonosActividad::puede(auth()->user()))
+    <a class="btn btn-outline-primary mb-3" href="{{ route('abonos.gestion.index', $actividad) }}">Gestionar compras por abonos</a>
+@endif
 
 @livewire('Actividades.abonos', [
 'actividad' => $actividad,

@@ -90,14 +90,24 @@
                 @endif
 
                 <!-- Datos del Comprador (Si no está logueado) -->
-                @if($actividad->requiere_inicio_sesion == false && !Auth::check())
+                @if($mostrarDatosComprador)
                 <div class="card p-3 p-md-5 shadow border-top-0 border-1 mb-4 col-12">
                     <h5>Completa los datos de contacto</h5>
                     <div class="row">
-                        <div class="col-md-6 mb-3">
+                        <div class="col-12 mb-3">
                             <label class="form-label">Nombre completo</label>
                             <input type="text" wire:model.live="nombreComprador" class="form-control @error('nombreComprador') is-invalid @enderror">
                             @error('nombreComprador') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="tipoIdentificacionComprador" class="form-label">Tipo de identificación</label>
+                            <select id="tipoIdentificacionComprador" wire:model="tipoIdentificacionComprador" class="form-select @error('tipoIdentificacionComprador') is-invalid @enderror" required>
+                                <option value="">Selecciona el tipo de identificación</option>
+                                @foreach ($tiposIdentificacion as $tipo)
+                                    <option value="{{ $tipo->id }}">{{ $tipo->nombre }}</option>
+                                @endforeach
+                            </select>
+                            @error('tipoIdentificacionComprador') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Número Identificación</label>

@@ -122,6 +122,8 @@ class TaquillaController extends Controller
      */
     public function mostrarPaginaDePago(Request $request, Caja $cajaActiva, User $comprador, User $inscrito, Actividad $actividad, ActividadCategoria $categoria, $modo = 'propia'): View|\Illuminate\Http\RedirectResponse
     {
+        abort_if($categoria->solo_invitaciones_directas, 404);
+
         // 1. Validar que la caja esté activa y dentro de su horario de atención
         if (! $cajaActiva->puedeOperar()) {
             $mensaje = $cajaActiva->obtenerMensajeFueraDeHorario() ?? 'La caja no se encuentra habilitada para operar en este momento.';
@@ -154,6 +156,19 @@ class TaquillaController extends Controller
      */
     public function compraFinalizada(Request $request, Compra $compra): View
     {
+        abort_if($compra->esDeInvitacionDirecta(), 404);
+        if ($compra->gestion_abonos) {
+            abort_unless($compra->pagos()->whereIn('registro_caja_id', $request->user()->cajasAsignadas()->select('id'))->exists(), 403);
+            $inscripcion = $compra->inscripciones()->first();
+            $abonos = app(\App\Services\AbonosActividadService::class);
+
+            return view('contenido.paginas.taquillas.comprobante-abonos', [
+                'compra' => $compra, 'inscripcion' => $inscripcion,
+                'aprobados' => app(\App\Services\EstadoFinancieroService::class)->pagosAprobados($compra)->get(),
+                'qr' => $inscripcion && $abonos->habilitaAsistencia($inscripcion) ? json_encode($abonos->datosQr($inscripcion)) : null,
+            ]);
+        }
+
         // 1. Cargar todas las relaciones necesarias para la vista y el email
         $compra->load(
             'user', // El Comprador
@@ -296,6 +311,8 @@ class TaquillaController extends Controller
      */
     public function solicitarAnulacion(Request $request, Compra $compra)
     {
+        abort_if($compra->gestion_abonos || $compra->esDeInvitacionDirecta(), 404);
+
         $request->validate([
             'motivo' => 'required|string|min:5|max:255',
             'caja_id' => 'nullable|integer|exists:cajas,id',
@@ -397,6 +414,7 @@ class TaquillaController extends Controller
      */
     public function autorizarAnulacion(Request $request, Compra $compra)
     {
+        abort_if($compra->gestion_abonos || $compra->esDeInvitacionDirecta(), 404);
 
         DB::transaction(function () use ($compra, $request) {
             // 1. Cargar relaciones necesarias

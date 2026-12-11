@@ -77,6 +77,10 @@ class VerificarPagosPendientes extends Command
 
             // 2. Limpieza SEGURA de borradores sin pago expirados (30 min) y reservas de pagos ya fallidos
             $contadorLimpiadas = $this->limpiarReservasBorradorYFallidas($minutosBorrador);
+            if (\Illuminate\Support\Facades\Schema::hasColumn('compras', 'gestion_abonos')) {
+                $borradoresAbonos = app(\App\Services\AbonosActividadService::class)->limpiarBorradores();
+                $this->info("Intentos de abono sin enviar que vencieron: {$borradoresAbonos}.");
+            }
 
             $mensaje = "Sonda ZonaPagos: Proceso finalizado. Se actualizaron {$contadorActualizados} pagos pendientes, {$contadorOfrendasActualizadas} ofrendas pendientes y se liberaron {$contadorLimpiadas} matrículas expiradas/fallidas.";
             Log::info($mensaje);
